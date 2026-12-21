@@ -137,8 +137,9 @@ export function PlanView({ app }) {
         <ul class="prows">
           ${plan.rows.map(r => html`<${PlanRow} key=${r.entry.id} app=${app} e=${r.entry} row=${r} date=${d} onGrip=${grip} />`)}
           ${plan.untimed.map(e => html`<${PlanRow} key=${e.id} app=${app} e=${e} date=${d} onGrip=${grip} />`)}
-          ${empty && html`<li class="pempty">Nothing here yet. Drop something on this day.</li>`}
+          ${empty && html`<li class="pempty">${plan.tasks.length ? 'No visits or journeys yet. Drop something on this day.' : 'Nothing here yet. Drop something on this day.'}</li>`}
         </ul>
+        ${plan.tasks.length > 0 && html`<button class="ptasks" onClick=${() => { app.goDate(d); app.setTab('today') }}><${Icon} name="task" size=${16} />To do: ${plan.tasks.filter(t => t.status === 'done').length} of ${plan.tasks.length} done</button>`}
         ${plan.issues.size > 0 && html`<p class="pday-warn"><${Icon} name="alert" size=${15} />${plan.issues.size} item${plan.issues.size > 1 ? 's' : ''} with a conflict or a tight margin</p>`}
       </section>`
     })}
@@ -205,6 +206,7 @@ export function MoreView({ app }) {
     ${trip && html`<section class="block">
       <h3 class="sec">Whole trip</h3>
       ${model.trip.summary && html`<p>${model.trip.summary}</p>`}
+      ${(() => { const priced = model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number'); if (!priced.length) return null; const sum = priced.reduce((n, e) => n + e.price, 0); return html`<p><b>${sum.toLocaleString('en-GB')} NOK</b> in prices entered on ${priced.length} items.${model.trip.priceNote ? ` ${model.trip.priceNote}` : ''}</p>` })()}
       <${Progress} pct=${trip.pct} tone="ink" label="Whole trip elapsed" />
       <p class="mute">${trip.phase === 'before' ? `Starts in ${fmtCountdown(trip.toStartMs)}: first departure ${fmtDate(dateOf(trip.startMs))} ${timeOf(trip.startMs)}.` : trip.phase === 'after' ? `Finished ${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}.` : `${Math.round(trip.pct * 100)}% of the time between the first departure and the final arrival has passed. ${fmtCountdown(trip.remainingMs)} until we are back (${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}).`}</p>
       <div class="btnrow wrap">

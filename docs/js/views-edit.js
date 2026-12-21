@@ -2,7 +2,7 @@
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact-htm.js'
 import { Icon, Chips, Field, ConfirmButton, TimeInput, CATS, MODES, MEALS, FOOD_CATS, entryIcon, catLabel, planLabel, modeWord, safeUrl } from './ui.js'
 import { timeOf, fmtDur, fmtDate, weekday, dateOf, isTime, isDate, toMs, localOf, clock, dayPart, addDays } from './time.js'
-import { checkFit, suggestStart, shoreInfo, issuesFor, hasCoords } from './engine.js'
+import { checkFit, suggestStart, shoreInfo, issuesFor, hasCoords, sequence } from './engine.js'
 import { planMove, DURATIONS, addMinutes } from './logic.js'
 import * as S from './store.js'
 
@@ -107,6 +107,7 @@ export function Editor({ app, id, draft, onClose }) {
       depDate: dayPart(base.dep) || base.date || app.date, depTime: clock(base.dep), arrDate: dayPart(base.arr) || dayPart(base.dep) || base.date || app.date, arrTime: clock(base.arr),
       stayFrom: base.type === 'stay' ? base.from : app.date, stayTo: base.type === 'stay' ? base.to : addDays(app.date, 1),
       platform: base.details?.platform || '', stop: base.details?.stop || '', seat: base.details?.seat || '', checkin: base.details?.checkin || '', boarding: base.details?.boarding || '',
+      booking: base.details?.booking || '', cabin: base.details?.cabin || '', checkout: base.details?.checkout || '',
       onboardSet: base.onboard,
     }
   }, [])
@@ -133,7 +134,7 @@ export function Editor({ app, id, draft, onClose }) {
     const title = f.title.trim() || (f.place?.name || '').trim()
     if (!title) return setError('Give it a name.')
     let data
-    const details = clean({ platform: f.platform.trim(), stop: f.stop.trim(), seat: f.seat.trim(), checkin: f.checkin.trim(), boarding: f.boarding.trim() })
+    const details = clean({ ...(existing?.data.details || {}), platform: f.platform.trim(), stop: f.stop.trim(), seat: f.seat.trim(), checkin: f.checkin.trim(), boarding: f.boarding.trim(), booking: f.booking.trim(), cabin: f.cabin.trim(), checkout: f.checkout.trim() })
     const common = clean({ notes: f.notes.trim(), hours: f.hours.trim(), price: f.price === '' ? '' : Math.max(0, +f.price || 0), resTime: isTime(f.resTime) ? f.resTime : '', link: safeUrl(f.link) || '', ticket: safeUrl(f.ticket) || '', details })
     if ((f.link && !safeUrl(f.link)) || (f.ticket && !safeUrl(f.ticket))) return setError('Links must start with https://')
     const keep = existing ? existing.data : {}
@@ -230,9 +231,12 @@ export function Editor({ app, id, draft, onClose }) {
       <div class="grid2">
         <${Field} label="Platform or track"><input value=${f.platform} onInput=${e => set({ platform: e.target.value })} /><//>
         <${Field} label="Bus stop"><input value=${f.stop} onInput=${e => set({ stop: e.target.value })} /><//>
-        <${Field} label="Preferred seat side"><input value=${f.seat} onInput=${e => set({ seat: e.target.value })} placeholder="e.g. left, facing forward" /><//>
+        <${Field} label="Seats or preferred side"><input value=${f.seat} onInput=${e => set({ seat: e.target.value })} placeholder="e.g. left, facing forward" /><//>
         <${Field} label="Check-in"><input value=${f.checkin} onInput=${e => set({ checkin: e.target.value })} /><//>
         <${Field} label="Latest boarding"><input value=${f.boarding} onInput=${e => set({ boarding: e.target.value })} /><//>
+        <${Field} label="Check-out"><input value=${f.checkout} onInput=${e => set({ checkout: e.target.value })} /><//>
+        <${Field} label="Booking reference"><input value=${f.booking} onInput=${e => set({ booking: e.target.value })} /><//>
+        <${Field} label="Seats or cabin note"><input value=${f.cabin} onInput=${e => set({ cabin: e.target.value })} /><//>
       </div>
     </div>`}
     ${error && html`<p class="formerror" role="alert"><${Icon} name="alert" size=${16} />${error}</p>`}
@@ -312,6 +316,7 @@ export function ShoreBody({ app, id, stopName, onClose }) {
     </div>
     ${late && html`<p class="formerror"><${Icon} name="alert" size=${16} />That is not before the ${timeOf(stop.depMs)} sailing.</p>`}
     <label class="check"><input type="checkbox" checked=${confirmed} onChange=${ev => setConfirmed(ev.target.checked)} /> This is the time the crew gave us</label>
+    ${stop.shore?.note && html`<p>${stop.shore.note}</p>`}
     <p class="field-hint">The return walk is added from the last place planned ashore, so "head back by" moves with the shore plan.</p>
     <div class="formfoot"><button class="btn ghost" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${!isTime(time) || late} onClick=${save}>Save</button></div>
   </div>`
@@ -331,6 +336,11 @@ export function EntryDetail({ app, id, onClose }) {
   const setStatus = status => { S.change(`${status === 'planned' ? 'Reopened' : status[0].toUpperCase() + status.slice(1)}: “${e.title}”`, () => S.patch(id, { status })); if (status !== 'done' && status !== 'planned') onClose() }
   const setDelay = d => S.patch(id, { delay: Math.max(0, d) || undefined })
   const D = e.details || {}
+  const money = v => `${Number(v).toLocaleString('en-GB')} NOK`
+  const links = (Array.isArray(e.links) ? e.links : []).map(l => ({ label: l.label, url: safeUrl(l.url) })).filter(l => l.url)
+  const seq = e.s !== null ? sequence(model) : []
+  const at = seq.findIndex(x => x.id === id)
+  const prevE = at > 0 ? seq[at - 1] : null, nextE = at >= 0 && at < seq.length - 1 ? seq[at + 1] : null
   const walkRoute = e.board?.walk ? model.routes.get(e.board.walk) : null
   const quality = r => (r.quality === 'operator' ? 'Verified' : r.quality === 'historic-track' ? 'Approximation' : r.quality === 'routed' ? 'Routed on paths' : 'Direct line')
   return html`<div class="detail">
@@ -357,15 +367,18 @@ export function EntryDetail({ app, id, onClose }) {
       ${hasCoords(e.board.place) && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place: e.board.place })}><${Icon} name="directions" size=${16} />Directions to boarding</button>`}
     </section>`}
     ${e.arrive && html`<section class="detail-sec"><h3>On arrival</h3><p>${e.arrive}</p></section>`}
-    ${(D.platform || D.stop || D.seat || D.checkin || D.boarding || e.resTime || e.price !== undefined || e.headsign) && html`<dl class="facts">
+    ${(D.platform || D.stop || D.seat || D.checkin || D.checkout || D.boarding || D.booking || D.cabin || e.resTime || e.price !== undefined || e.headsign) && html`<dl class="facts">
       ${e.headsign && e.type === 'transport' && html`<div><dt>Destination shown</dt><dd>${e.headsign}</dd></div>`}
       ${D.platform && html`<div><dt>Platform</dt><dd>${D.platform}</dd></div>`}
       ${D.stop && html`<div><dt>Stop</dt><dd>${D.stop}</dd></div>`}
-      ${D.seat && html`<div><dt>Seat side</dt><dd>${D.seat}</dd></div>`}
+      ${D.seat && html`<div><dt>Seats</dt><dd>${D.seat}</dd></div>`}
       ${D.checkin && html`<div><dt>Check-in</dt><dd>${D.checkin}</dd></div>`}
+      ${D.checkout && html`<div><dt>Check-out</dt><dd>${D.checkout}</dd></div>`}
       ${D.boarding && html`<div><dt>Latest boarding</dt><dd>${D.boarding}</dd></div>`}
+      ${D.cabin && html`<div><dt>${e.mode === 'ship' ? 'Cabin' : 'Seating'}</dt><dd>${D.cabin}</dd></div>`}
+      ${D.booking && html`<div><dt>Booking</dt><dd>${D.booking}</dd></div>`}
       ${e.resTime && html`<div><dt>Reservation</dt><dd>${e.resTime}</dd></div>`}
-      ${e.price !== undefined && html`<div><dt>Price</dt><dd>${e.price} NOK</dd></div>`}
+      ${e.price !== undefined && html`<div><dt>Price</dt><dd>${money(e.price)}${e.priceNote ? html` <span class="mute">${e.priceNote}</span>` : ''}</dd></div>`}
     </dl>`}
     ${place && (place.name || place.address) && html`<section class="detail-sec">
       <h3>Place</h3>
@@ -379,13 +392,14 @@ export function EntryDetail({ app, id, onClose }) {
       ${ticket && html`<a class="btn" href=${ticket} target="_blank" rel="noopener"><${Icon} name="ticket" size=${17} />Open ticket</a>`}
       ${link && html`<a class="btn ghost" href=${link} target="_blank" rel="noopener"><${Icon} name="link" size=${17} />Booking page</a>`}
     </div>`}
-    ${(ticket || link) && html`<p class="field-hint">A saved link is only a shortcut. It may need a signal to open, and it does not confirm the booking.</p>`}
+    ${links.length > 0 && html`<div class="linklist">${links.map((l, k) => html`<a key=${k} class="btn ghost" href=${l.url} target="_blank" rel="noopener"><${Icon} name="link" size=${17} />${l.label || l.url}</a>`)}</div>`}
+    ${(ticket || link || links.length > 0) && html`<p class="field-hint">A saved link is only a shortcut. It may need a signal to open, and it does not confirm the booking.</p>`}
 
     ${e.type === 'transport' && e.stops && e.s !== null && html`<section class="detail-sec">
       <button class="disclose" aria-expanded=${showStops} onClick=${() => setShowStops(!showStops)}><${Icon} name=${showStops ? 'up' : 'down'} size=${16} />Timetable · ${e.stops.length} points</button>
       ${showStops && html`<ol class="stops full">${e.stops.map((s, i) => html`<li key=${i} class=${(i === 0 ? e.s : s.arrMs) <= T ? 'passed' : ''}>
         <span class="t">${i === 0 ? timeOf(e.s) : timeOf(s.arrMs)}${i > 0 && i < e.stops.length - 1 && s.depMs > s.arrMs ? `–${timeOf(s.depMs)}` : ''}</span>
-        <span>${s.name}${s.plat ? html` <i>track ${s.plat}</i>` : ''}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}${dateOf(s.arrMs) !== dateOf(e.s) && i > 0 ? html` <i>${fmtDate(dateOf(s.arrMs)).slice(0, 5)}</i>` : ''}</span></li>`)}</ol>`}
+        <span>${s.name}${s.quay ? html` <i>${s.quay}</i>` : ''}${s.plat ? html` <i>track ${s.plat}</i>` : ''}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}${dateOf(s.arrMs) !== dateOf(e.s) && i > 0 ? html` <i>${fmtDate(dateOf(s.arrMs)).slice(0, 5)}</i>` : ''}</span></li>`)}</ol>`}
     </section>`}
     ${e.type === 'transport' && html`<section class="detail-sec source">
       <h3>Route on the map</h3>
@@ -402,6 +416,11 @@ export function EntryDetail({ app, id, onClose }) {
       <p class="field-hint">A delay changes the estimates and warns about a threatened connection. It never changes another booking.</p>
     </section>`}
 
+    ${(prevE || nextE) && html`<div class="navrow">
+      <button class="btn ghost" disabled=${!prevE} onClick=${() => prevE && app.openEntry(prevE.id)} aria-label=${prevE ? `Previous: ${prevE.title}` : 'No earlier step'}><${Icon} name="left" size=${17} />Previous</button>
+      <button class="btn" disabled=${!nextE} onClick=${() => nextE && app.openEntry(nextE.id)} aria-label=${nextE ? `Next: ${nextE.title}` : 'No later step'}>Next<${Icon} name="right" size=${17} /></button>
+    </div>
+    ${nextE && html`<p class="field-hint">Next: ${nextE.title}, ${fmtDate(nextE.date).slice(0, 5)} ${timeOf(nextE.s)}</p>`}`}
     <section class="detail-actions">
       ${e.type !== 'stay' && html`<div class="statusrow" role="group" aria-label="Status">
         <button class=${`chip ${e.status === 'done' ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'done' ? 'planned' : 'done')}><${Icon} name="check" size=${16} />Done</button>

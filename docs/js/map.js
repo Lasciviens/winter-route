@@ -73,7 +73,8 @@ export class MapController {
       this.sig = { frame: this.sig.frame, framed: this.sig.framed }
       if (this.last) this.update(this.last)
       this.h.onStatus?.({ ok: true, base: this.base })
-      setTimeout(() => { const a = this.el.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open') } }, 400)
+      const fold = () => { const a = this.el.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open') } }
+      this.map.once('idle', () => setTimeout(fold, 1500))
     })
     // If the colourful map cannot be fetched (no signal and never opened before), use Kartverket's instead.
     setTimeout(() => { if (!this.styleReady && this.base === 'map') this.setBase('terrain', true) }, 7000)

@@ -581,9 +581,9 @@ export function mapData(model, date, T) {
   for (const e of model.entries) {
     if (e.type === 'transport') continue
     const ll = lonLat(e.place)
-    if (!ll) continue
+    if (!ll || e.status === 'skipped' || e.status === 'cancelled') continue
     const onDay = e.type === 'stay' ? (e.from <= date && date <= e.to) : e.date === date
-    if (!onDay && (e.date || (e.forDate && e.forDate !== date))) continue
+    if (!onDay && (e.type === 'stay' || e.date || (e.forDate && e.forDate !== date))) continue
     places.push({ entryId: e.id, name: e.place.name || e.title, title: e.title, lon: ll[0], lat: ll[1], cat: e.type === 'stay' ? 'stay' : e.cat || 'custom', idea: !e.date && e.type !== 'stay', status: e.status, timed: e.s !== null, time: e.s !== null ? timeOf(e.s) : null })
   }
   // The places we travel between (for named city markers) and one badge per journey.
@@ -632,6 +632,27 @@ function positionHint(model, T) {
   if (lp) return lonLat(lp.place)
   const next = model.journeys.find(j => j.s > T)
   return next ? lonLat(next.stops[0]) : null
+}
+
+/** The moments worth stepping to: departures, arrivals, port calls with shore time, and timed plans. */
+export function planSteps(model) {
+  const out = new Set()
+  for (const j of model.journeys) {
+    out.add(j.s); out.add(j.e)
+    for (const st of j.stops.slice(1, -1)) if (st.shore) { out.add(st.arrMs); out.add(shoreInfo(model, j, st).allAboardMs); out.add(st.depMs) }
+  }
+  for (const v of model.timed) out.add(v.s)
+  return [...out].sort((a, b) => a - b)
+}
+/** The next (dir = 1) or previous (dir = -1) step from T, or null at either end of the plan. */
+export function stepFrom(model, T, dir = 1) {
+  const steps = planSteps(model)
+  if (dir > 0) return steps.find(t => t > T + 30000) ?? null
+  return [...steps].reverse().find(t => t < T - 30000) ?? null
+}
+/** Timed entries in the order they happen, for Previous / Next in the details. */
+export function sequence(model) {
+  return [...model.journeys, ...model.timed].sort((a, b) => a.s - b.s || a.e - b.e)
 }
 
 /** Bounding box [[w,s],[e,n]] of a list of [lon,lat] points. */

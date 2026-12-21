@@ -3,7 +3,7 @@
 // device and is never saved or sent to the other phone.
 import { html, render, useEffect, useMemo, useReducer, useRef, useState } from '../vendor/preact-htm.js'
 import * as S from './store.js'
-import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf } from './engine.js'
+import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom } from './engine.js'
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
 import { bagCount } from './logic.js'
 import { MapController } from './map.js'
@@ -98,6 +98,13 @@ function App() {
     const t = setInterval(() => setView(v => (v.min >= 1439 ? { ...v, playing: false } : { ...v, min: v.min + 1 })), 100)
     return () => clearInterval(t)
   }, [view.playing])
+  const stepNext = () => {
+    const t = stepFrom(model, T, 1)
+    if (t === null) return S.showToast('That was the last step of the plan.')
+    const d = dateOf(t)
+    setView({ follow: false, date: d, min: minOfDay(timeOf(t)), playing: false })
+    if (d !== date) setCam(c => ({ follow: true, mode: 'day', nonce: c.nonce + 1 }))
+  }
   const togglePlay = () => setView(v => (v.playing ? { ...v, playing: false } : { follow: false, date: v.follow ? today : v.date, min: v.follow ? curMin : (v.min >= 1439 ? 0 : v.min), playing: true }))
 
   // one-off deep link for demonstrations: #t=YYYY-MM-DDTHH:MM (local view only)
@@ -125,7 +132,7 @@ function App() {
     return () => { c.destroy(); ctl.current = null }
   }, [S.store.signedIn])
   const sheetH = wide ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
-  useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: sheetH + 66, left: 30, right: 74 }) }, [wide, sheetH])
+  useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: sheetH + 66, left: 46, right: 74 }) }, [wide, sheetH])
   useEffect(() => { ctl.current?.update({ md, st, selectedId: selected }) }, [md, st, selected, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
   useEffect(() => {
@@ -213,7 +220,7 @@ function App() {
     <button class="timebar-time" onClick=${() => open({ type: 'time' })} aria-label=${`Selected time ${hm(curMin)}. Tap to type a time.`}><b>${hm(curMin)}</b><span>${view.follow ? 'now' : 'preview'}</span></button>
     <input class="slider" type="range" min="0" max="1439" step="1" value=${curMin} onInput=${e => setMin(+e.target.value)} aria-label="Preview a time of this day" style=${`--p:${(curMin / 1439) * 100}%`} />
     <button class="iconbtn" onClick=${togglePlay} aria-label=${view.playing ? 'Pause the preview' : 'Play this day at speed'}><${Icon} name=${view.playing ? 'pause' : 'play'} fill=${!view.playing} size=${18} /></button>
-    ${!view.follow && html`<button class="btn small nowbtn" onClick=${backToNow} aria-label=${isToday ? 'Back to now' : 'Back to Today'}>${isToday ? 'Now' : 'Today'}</button>`}
+    <button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button>
   </div>`
 
   const modalView = (() => {
@@ -246,7 +253,7 @@ function App() {
           <button class="datechip" aria-expanded=${dates} onClick=${() => setDates(!dates)}><span>${weekday(date, true)}</span><b>${fmtDate(date)}</b>${isToday && html`<i>today</i>`}<${Icon} name=${dates ? 'up' : 'down'} size=${15} /></button>
           <button class="iconbtn" aria-label="Next day" onClick=${() => stepDate(1)}><${Icon} name="right" /></button>
         </div>
-        ${!isToday && html`<button class="btn small backtoday" onClick=${backToNow} aria-label="Back to Today"><span class="wideonly">Back to${' '}</span>Today</button>`}
+        ${!view.follow && html`<button class="btn small backtoday" onClick=${backToNow} aria-label=${isToday ? 'Back to now' : 'Back to Today'}>${isToday ? 'Now' : html`<span class="wideonly">Back to${' '}</span>Today`}</button>`}
         <button class=${`savepill ${status.tone}`} onClick=${() => (S.store.conflicts.length ? open({ type: 'conflicts' }) : status.tone === 'bad' || status.tone === 'wait' ? S.syncNow() : setTab('more'))} title=${status.detail || status.label}>
           <span class="dot"></span>${S.store.conflicts.length ? `${S.store.conflicts.length} to settle` : status.label}</button>
       </div>

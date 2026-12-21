@@ -123,6 +123,7 @@ export function NowCard({ app }) {
       </div>
       <p class="now-line">Head back by <b>${timeOf(n.leaveByMs)}</b>${n.returnWalkMin ? ` · ${fmtDur(n.returnWalkMin)} walk to the quay` : ''} + ${fmtDur(n.bufferMin)} spare</p>
       <p class="now-text">The ship sails at ${timeOf(n.depMs)}. That is not the boarding deadline. ${n.confirmed ? 'All-aboard time confirmed by us.' : 'The all-aboard time is our own estimate until the crew announces it.'} Crew instructions take priority.</p>
+      ${n.stop.shore?.note && html`<p class="now-line">${n.stop.shore.note}</p>`}
       ${n.shoreNext && html`<p class="now-line">Next ashore: <b>${n.shoreNext.title}</b> ${timeOf(n.shoreNext.s)}–${timeOf(n.shoreNext.e)}</p>`}
       ${!n.shoreNow && !n.shoreNext && html`<p class="now-line mute">Nothing scheduled ashore right now. Ideas for today are in the list below.</p>`}`
   } else if (n.kind === 'visit') {
@@ -235,7 +236,7 @@ function JourneyRow({ app, row, issues }) {
         <span class="shore-ab">All aboard <b>${timeOf(sh.allAboardMs)}</b>${sh.confirmed ? '' : ' (our estimate)'} · spare ${fmtDur(sh.bufferMin)}</span></button>` })}
       ${calls.length > 0 && html`<button class="row-more" aria-expanded=${open} onClick=${() => setOpen(!open)}><${Icon} name=${open ? 'up' : 'down'} size=${15} />${calls.length} ${calls.some(s => s.timing) ? 'timing point' : calls.some(s => s.port) ? 'port call' : 'stop'}${calls.length === 1 ? '' : 's'}</button>`}
       ${open && html`<ol class="stops">${calls.map(s => html`<li key=${s.name + s.arrMs} class=${s.arrMs <= T ? 'passed' : ''}>
-        <span class="t">${timeOf(s.arrMs)}${s.depMs > s.arrMs ? `–${timeOf(s.depMs)}` : ''}</span><span>${s.name}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}</span></li>`)}</ol>`}
+        <span class="t">${timeOf(s.arrMs)}${s.depMs > s.arrMs ? `–${timeOf(s.depMs)}` : ''}</span><span>${s.name}${s.quay ? html` <i>${s.quay}</i>` : ''}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}</span></li>`)}</ol>`}
     </div>
   </li>`
 }
