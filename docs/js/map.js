@@ -1,24 +1,38 @@
-// The map. Real geography from Kartverket (or OpenStreetMap) tiles, with the
-// traced routes drawn on top. It never asks for, reads or shows a device
+// The map. A real, colourful basemap with the traced routes drawn boldly on
+// top, coloured by transport. It never asks for, reads or shows a device
 // location: the marker is the SCHEDULED position worked out from the timetable.
 import { iconSvg, entryIcon } from './ui.js'
 
-const BASES = {
+const VECTOR = 'https://tiles.openfreemap.org/styles/liberty'
+const RASTER = {
+  terrain: { tiles: ['https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png'], attribution: '© Kartverket', maxzoom: 18 },
   quiet: { tiles: ['https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png'], attribution: '© Kartverket', maxzoom: 18 },
-  topo: { tiles: ['https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png'], attribution: '© Kartverket', maxzoom: 18 },
-  streets: { tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attribution: '© OpenStreetMap contributors', maxzoom: 19 },
 }
-export const BASE_OPTIONS = [{ id: 'quiet', label: 'Quiet' }, { id: 'topo', label: 'Terrain' }, { id: 'streets', label: 'Streets' }]
-const C = { ink: '#16283a', signal: '#d8432b', fjord: '#1c6ea4', loop: '#5d7fa6', paper: '#fbfcfd' }
+export const BASE_OPTIONS = [{ id: 'map', label: 'Map' }, { id: 'terrain', label: 'Terrain' }, { id: 'quiet', label: 'Quiet' }]
+/** One colour per kind of transport, used on the map and in the lists. */
+export const MODE_COLORS = { train: '#e03131', bus: '#8f3fd1', boat: '#0c8599', ship: '#1f4fd6', walk: '#2f9e44' }
+const M = MODE_COLORS
+const modeColor = ['match', ['get', 'mode'], 'train', M.train, 'bus', M.bus, 'boat', M.boat, 'ship', M.ship, 'walk', M.walk, M.train]
+const C = { ink: '#16283a', now: '#ffd43b', paper: '#ffffff' }
 const fc = features => ({ type: 'FeatureCollection', features })
 const line = (coords, props) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: coords } })
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
+function styleFor(base) {
+  if (base === 'map') return VECTOR
+  const r = RASTER[base] || RASTER.terrain
+  return {
+    version: 8,
+    sources: { base: { type: 'raster', tileSize: 256, ...r } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8eef2' } }, { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 120 } }],
+  }
+}
 function arrowImage() {
-  const s = 44, c = document.createElement('canvas'); c.width = c.height = s
+  const s = 48, c = document.createElement('canvas'); c.width = c.height = s
   const g = c.getContext('2d')
   g.translate(s / 2, s / 2)
-  g.beginPath(); g.moveTo(-9, -11); g.lineTo(11, 0); g.lineTo(-9, 11); g.lineTo(-4, 0); g.closePath()
-  g.fillStyle = '#ffffff'; g.strokeStyle = C.ink; g.lineWidth = 3; g.lineJoin = 'round'
+  g.beginPath(); g.moveTo(-9, -12); g.lineTo(12, 0); g.lineTo(-9, 12); g.lineTo(-3, 0); g.closePath()
+  g.fillStyle = '#ffffff'; g.strokeStyle = C.ink; g.lineWidth = 3.4; g.lineJoin = 'round'
   g.stroke(); g.fill()
   return g.getImageData(0, 0, s, s)
 }
@@ -27,31 +41,22 @@ export class MapController {
   constructor(el, handlers = {}) {
     this.el = el; this.h = handlers
     this.ok = false; this.loaded = false
-    this.labels = []; this.places = new Map()
-    this.sig = {}; this.pending = null
+    this.labels = []; this.hubs = []; this.legs = []; this.places = new Map()
+    this.sig = {}; this.last = null
     this.pad = { top: 70, bottom: 140, left: 30, right: 30 }
     this.userMoved = false; this.tileErrors = 0
-    this.base = 'quiet'
+    this.base = 'map'
   }
 
-  init(base = 'quiet') {
+  init(base = 'map') {
     const gl = window.maplibregl
     if (!gl) { this.h.onStatus?.({ ok: false, reason: 'The map library could not be loaded. The plan below still works.' }); return false }
-    this.base = BASES[base] ? base : 'quiet'
+    this.base = base === 'map' || RASTER[base] ? base : 'map'
     try {
       this.map = new gl.Map({
-        container: this.el,
-        style: {
-          version: 8,
-          sources: { base: { type: 'raster', tileSize: 256, ...BASES[this.base] } },
-          layers: [
-            { id: 'bg', type: 'background', paint: { 'background-color': '#e6ecf0' } },
-            { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 120 } },
-          ],
-        },
+        container: this.el, style: styleFor(this.base),
         center: [8.2, 61.6], zoom: 4.6, minZoom: 3, maxZoom: 17.5,
         attributionControl: false, dragRotate: true, pitchWithRotate: false, touchPitch: false,
-        fadeDuration: 0,
       })
     } catch (e) {
       this.h.onStatus?.({ ok: false, reason: 'This device could not start the map. The plan below still works.' })
@@ -61,18 +66,31 @@ export class MapController {
     this.ok = true
     map.addControl(new gl.AttributionControl({ compact: true }), 'top-left')
     map.touchZoomRotate.enableRotation()
-    map.on('load', () => { this.loaded = true; this._layers(); if (this.pending) { const p = this.pending; this.pending = null; this.update(p) } this.h.onStatus?.({ ok: true }) })
-    map.on('error', e => {
-      if (e && e.sourceId === 'base') { this.tileErrors++; if (this.tileErrors === 3) this.h.onStatus?.({ ok: true, tiles: false }) }
+    // Runs for the first style and again after every change of background map.
+    map.on('style.load', () => {
+      this.loaded = true; this.styleReady = true
+      this._layers()
+      this.sig = { frame: this.sig.frame, framed: this.sig.framed }
+      if (this.last) this.update(this.last)
+      this.h.onStatus?.({ ok: true, base: this.base })
+      setTimeout(() => { const a = this.el.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open') } }, 400)
     })
-    map.on('data', e => { if (e.sourceId === 'base' && e.tile && this.tileErrors) { this.tileErrors = 0; this.h.onStatus?.({ ok: true, tiles: true }) } })
+    // If the colourful map cannot be fetched (no signal and never opened before), use Kartverket's instead.
+    setTimeout(() => { if (!this.styleReady && this.base === 'map') this.setBase('terrain', true) }, 7000)
+    map.on('error', e => {
+      if (!this.styleReady && this.base === 'map' && !this.fellBack) return this.setBase('terrain', true)
+      if (e && e.sourceId && e.tile) { this.tileErrors++; if (this.tileErrors === 4) this.h.onStatus?.({ ok: true, tiles: false }) }
+    })
+    map.on('data', e => { if (e.tile && this.tileErrors) { this.tileErrors = 0; this.h.onStatus?.({ ok: true, tiles: true }) } })
     const moved = e => { if (e.originalEvent) { this.userMoved = true; this.h.onUserMove?.() } }
     map.on('dragstart', moved); map.on('rotatestart', moved); map.on('zoomstart', moved)
     map.on('moveend', () => this._declutter())
+    map.on('zoom', () => this._zoomClass())
     map.on('rotate', () => this.h.onBearing?.(map.getBearing()))
     map.on('click', e => {
       if (this.pickMode) return this.h.onPick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng })
-      const f = map.queryRenderedFeatures([[e.point.x - 9, e.point.y - 9], [e.point.x + 9, e.point.y + 9]], { layers: ['wr-stops', 'wr-day-current', 'wr-day-upcoming', 'wr-day-covered', 'wr-day-walk'] })[0]
+      const hit = ['wr-stops', 'wr-day-current', 'wr-day-upcoming', 'wr-day-covered', 'wr-day-walk', 'wr-all'].filter(id => map.getLayer(id))
+      const f = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: hit })[0]
       if (f && f.properties.entryId) this.h.onEntry?.(f.properties.entryId)
     })
     map.on('contextmenu', e => this.h.onPick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng, longPress: true }))
@@ -102,56 +120,71 @@ export class MapController {
 
   _layers() {
     const map = this.map
-    map.addImage('wr-arrow', arrowImage(), { pixelRatio: 2 })
+    if (map.getSource('wr-all')) return
+    if (!map.hasImage('wr-arrow')) map.addImage('wr-arrow', arrowImage(), { pixelRatio: 2 })
     for (const id of ['wr-all', 'wr-day', 'wr-stops']) map.addSource(id, { type: 'geojson', data: fc([]) })
     const round = { 'line-cap': 'round', 'line-join': 'round' }
     const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 4, a, 12, b]
-    const off = ['interpolate', ['linear'], ['zoom'], 8, 0, 11, 2.5, 15, 4]
-    map.addLayer({ id: 'wr-all-casing', type: 'line', source: 'wr-all', layout: round, paint: { 'line-color': C.paper, 'line-width': w(4.2, 6), 'line-opacity': ['case', ['get', 'today'], 0, 0.85] } })
-    map.addLayer({ id: 'wr-all', type: 'line', source: 'wr-all', layout: round, paint: { 'line-color': C.loop, 'line-width': w(2, 3), 'line-opacity': ['case', ['get', 'today'], 0, 0.9] } })
-    map.addLayer({ id: 'wr-day-casing', type: 'line', source: 'wr-day', layout: round, filter: ['!=', ['get', 'mode'], 'walk'], paint: { 'line-color': C.paper, 'line-width': w(5.5, 9), 'line-opacity': 0.9, 'line-offset': off } })
-    map.addLayer({ id: 'wr-day-covered', type: 'line', source: 'wr-day', layout: round, filter: ['all', ['==', ['get', 'state'], 'covered'], ['!=', ['get', 'mode'], 'walk']], paint: { 'line-color': C.ink, 'line-width': w(2.6, 4.2), 'line-opacity': 0.82, 'line-offset': off } })
-    map.addLayer({ id: 'wr-day-upcoming', type: 'line', source: 'wr-day', layout: { 'line-cap': 'butt', 'line-join': 'round' }, filter: ['all', ['==', ['get', 'state'], 'upcoming'], ['!=', ['get', 'mode'], 'walk']], paint: { 'line-color': C.fjord, 'line-width': w(3, 4.6), 'line-dasharray': [2.2, 1.3], 'line-offset': off } })
-    map.addLayer({ id: 'wr-day-current', type: 'line', source: 'wr-day', layout: round, filter: ['all', ['==', ['get', 'state'], 'current'], ['!=', ['get', 'mode'], 'walk']], paint: { 'line-color': C.signal, 'line-width': w(3.6, 5.6), 'line-offset': off } })
-    map.addLayer({ id: 'wr-day-walk', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': ['match', ['get', 'state'], 'current', C.signal, 'covered', C.ink, C.fjord], 'line-width': w(2, 4), 'line-dasharray': [0.2, 1.8] } })
-    map.addLayer({ id: 'wr-arrows', type: 'symbol', source: 'wr-day', filter: ['!=', ['get', 'mode'], 'walk'], layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 5, 70, 12, 130], 'icon-image': 'wr-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.5, 12, 0.72], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-offset': [0, 0] }, paint: { 'icon-opacity': ['match', ['get', 'state'], 'covered', 0.55, 1] } })
+    const off = ['interpolate', ['linear'], ['zoom'], 8, 0, 11, 3, 15, 5]
+    const notWalk = ['!=', ['get', 'mode'], 'walk']
+    const st = v => ['all', ['==', ['get', 'state'], v], notWalk]
+    // the whole trip (other days): clear, but calmer than the selected day
+    map.addLayer({ id: 'wr-all-casing', type: 'line', source: 'wr-all', layout: round, paint: { 'line-color': C.paper, 'line-width': w(6, 8.5), 'line-opacity': ['case', ['get', 'today'], 0, 0.95] } })
+    map.addLayer({ id: 'wr-all', type: 'line', source: 'wr-all', layout: round, paint: { 'line-color': modeColor, 'line-width': w(3.4, 4.8), 'line-opacity': ['case', ['get', 'today'], 0, 0.78] } })
+    // the selected day: bold, with a yellow glow on what is being travelled now
+    map.addLayer({ id: 'wr-day-glow', type: 'line', source: 'wr-day', layout: round, filter: st('current'), paint: { 'line-color': C.now, 'line-width': w(15, 22), 'line-opacity': 0.75, 'line-blur': 3, 'line-offset': off } })
+    map.addLayer({ id: 'wr-day-casing', type: 'line', source: 'wr-day', layout: round, filter: notWalk, paint: { 'line-color': C.paper, 'line-width': w(9.5, 13), 'line-offset': off } })
+    map.addLayer({ id: 'wr-day-covered', type: 'line', source: 'wr-day', layout: round, filter: st('covered'), paint: { 'line-color': modeColor, 'line-width': w(5.5, 8), 'line-opacity': 0.4, 'line-offset': off } })
+    map.addLayer({ id: 'wr-day-covered-core', type: 'line', source: 'wr-day', layout: round, filter: st('covered'), paint: { 'line-color': C.ink, 'line-width': w(1.4, 2), 'line-opacity': 0.55, 'line-dasharray': [1, 2.2], 'line-offset': off } })
+    map.addLayer({ id: 'wr-day-upcoming', type: 'line', source: 'wr-day', layout: round, filter: st('upcoming'), paint: { 'line-color': modeColor, 'line-width': w(5.5, 8), 'line-offset': off } })
+    map.addLayer({ id: 'wr-day-current', type: 'line', source: 'wr-day', layout: round, filter: st('current'), paint: { 'line-color': modeColor, 'line-width': w(6.5, 9.5), 'line-offset': off } })
+    map.addLayer({ id: 'wr-day-walk-casing', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': C.paper, 'line-width': w(5, 8) } })
+    map.addLayer({ id: 'wr-day-walk', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': M.walk, 'line-width': w(3, 5), 'line-dasharray': [0.3, 1.7], 'line-opacity': ['match', ['get', 'state'], 'covered', 0.5, 1] } })
+    map.addLayer({ id: 'wr-arrows', type: 'symbol', source: 'wr-day', filter: notWalk, layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 5, 80, 12, 150], 'icon-image': 'wr-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 12, 0.82], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' }, paint: { 'icon-opacity': ['match', ['get', 'state'], 'covered', 0.5, 1] } })
     map.addLayer({ id: 'wr-stops', type: 'circle', source: 'wr-stops', paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'role'], 'end', 3.6, 'port', 3.2, 1.6], 11, ['match', ['get', 'role'], 'end', 6, 'port', 5.5, 'timing', 4, 4.2]],
-      'circle-color': ['case', ['==', ['get', 'role'], 'timing'], C.paper, ['get', 'passed'], C.ink, C.paper],
-      'circle-stroke-color': ['case', ['get', 'passed'], C.ink, C.fjord], 'circle-stroke-width': ['match', ['get', 'role'], 'timing', 1.4, 2],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'role'], 'end', 0, 'port', 3.4, 1.8], 11, ['match', ['get', 'role'], 'end', 6.5, 'port', 6, 'timing', 4.5, 4.8]],
+      'circle-color': ['case', ['get', 'passed'], C.ink, C.paper],
+      'circle-stroke-color': C.ink, 'circle-stroke-width': ['match', ['get', 'role'], 'timing', 1.6, 2.2],
       'circle-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, ['match', ['get', 'role'], 'stop', 0, 1], 8, 1],
       'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, ['match', ['get', 'role'], 'stop', 0, 1], 8, 1],
     } })
   }
 
-  setBase(name) {
-    if (!this.ok || !BASES[name] || name === this.base) return
-    this.base = name
-    const apply = () => { const s = this.map.getSource('base'); if (s && s.setTiles) { s.maxzoom = BASES[name].maxzoom; s.setTiles(BASES[name].tiles) } }
-    if (this.loaded) apply(); else this.map.once('load', apply)
+  /** Change the background map. Our own layers are put back once it has loaded. */
+  setBase(name, fallback = false) {
+    if (!this.ok || !(name === 'map' || RASTER[name]) || name === this.base) return
+    this.base = name; this.fellBack = fallback || this.fellBack
+    this.loaded = false; this.styleReady = name !== 'map'
+    this.tileErrors = 0
+    this.map.setStyle(styleFor(name))
+    if (fallback) this.h.onStatus?.({ ok: true, base: name, fallback: true })
   }
   setPadding(pad) { this.pad = { ...this.pad, ...pad } }
   setPickMode(on) { this.pickMode = !!on; if (this.ok) this.map.getCanvas().style.cursor = on ? 'crosshair' : '' }
   resize() { if (this.ok) this.map.resize() }
   resetNorth() { if (this.ok) this.map.easeTo({ bearing: 0, duration: 300 }) }
+  _zoomClass() { const z = this.map.getZoom(); this.el.classList.toggle('z-far', z < 6.2); this.el.classList.toggle('z-near', z >= 10.5) }
 
   /** Draw the current data. `d` = { md, st, selectedId }. */
   update(d) {
-    if (!this.ok) return
-    if (!this.loaded) { this.pending = d; return }
+    this.last = d
+    if (!this.ok || !this.loaded || !this.map.getSource('wr-all')) return
     const { md, st } = d
     const map = this.map
     const allSig = md.all.map(a => a.entryId + (a.today ? 't' : 'n') + a.coords.length).join('|')
     if (allSig !== this.sig.all) { this.sig.all = allSig; map.getSource('wr-all').setData(fc(md.all.map(a => line(a.coords, { entryId: a.entryId, mode: a.mode, today: a.today })))) }
     map.getSource('wr-day').setData(fc(md.day.filter(s => s.coords.length > 1).map(s => line(s.coords, { entryId: s.entryId, mode: s.mode, state: s.state }))))
-    const stopSig = md.stops.map(s => s.entryId + s.name + (s.passed ? 1 : 0)).join('|')
+    const stopSig = md.stops.map(s => s.entryId + s.name + (s.passed ? 1 : 0)).join('|') + '#' + (st?.now?.nextStop?.name || '')
     if (stopSig !== this.sig.stops) {
       this.sig.stops = stopSig
       map.getSource('wr-stops').setData(fc(md.stops.map(s => ({ type: 'Feature', properties: { entryId: s.entryId, role: s.role, passed: s.passed, name: s.name }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } }))))
       this._labels(md, st)
     }
+    this._hubs(md)
+    this._legs(md)
     this._places(md, d.selectedId)
     this._traveller(st)
+    this._zoomClass()
     this._declutter()
   }
 
@@ -160,6 +193,32 @@ export class MapController {
     if (onClick) el.addEventListener('click', e => { e.stopPropagation(); onClick() })
     return new window.maplibregl.Marker({ element: el, anchor })
   }
+  /** Named city stops: always readable, and a tap zooms into the place. */
+  _hubs(md) {
+    const sig = md.hubs.map(h => `${h.name}|${h.sub}|${h.minor}|${h.here}|${h.today}`).join('#')
+    if (sig === this.sig.hubs) return
+    this.sig.hubs = sig
+    for (const h of this.hubs) h.marker.remove()
+    this.hubs = md.hubs.map(h => {
+      const m = this._marker(`<span class="pin"></span><span class="txt"><b>${esc(h.name)}</b><i>${esc(h.sub)}</i></span>`, `wr-hub ${h.minor ? 'minor' : ''} ${h.here ? 'here' : ''} ${h.today ? 'today' : ''}`, 'left', () => this.h.onHub?.(h))
+      m.getElement().setAttribute('role', 'button')
+      m.getElement().setAttribute('aria-label', `${h.name}, ${h.sub}. Zoom in.`)
+      m.setLngLat([h.lon, h.lat]).setOffset([h.here ? 22 : -8, 0]).addTo(this.map)
+      return { marker: m, el: m.getElement(), lon: h.lon, lat: h.lat, here: h.here, prio: h.here ? 0 : h.today ? 1 : h.minor ? 6 : 2, w: Math.max(h.name.length * 8.6, h.sub.length * 6.2) + 34, hgt: 38, minZoom: h.minor ? (h.today ? 6.6 : 7.4) : 0 }
+    })
+  }
+  /** One badge per journey: what kind of transport, and which line or ship. */
+  _legs(md) {
+    const sig = md.legs.map(l => `${l.entryId}|${l.label}|${l.today}|${l.lon.toFixed(3)}`).join('#')
+    if (sig === this.sig.legs) return
+    this.sig.legs = sig
+    for (const l of this.legs) l.marker.remove()
+    this.legs = md.legs.map(l => {
+      const m = this._marker(`${iconSvg(M[l.mode] ? l.mode : 'train', 15)}<b>${esc(l.label)}</b>`, `wr-leg mode-${l.mode} ${l.today ? 'today' : ''}`, 'center', () => this.h.onEntry?.(l.entryId))
+      m.setLngLat([l.lon, l.lat]).addTo(this.map)
+      return { marker: m, el: m.getElement(), lon: l.lon, lat: l.lat, alts: l.alts || [[l.lon, l.lat]], a: l.a, b: l.b, prio: l.today ? 3 : 4, w: l.label.length * 7.4 + 40, hgt: 28, minZoom: 0, leg: true }
+    })
+  }
   _labels(md, st) {
     for (const l of this.labels) l.marker.remove()
     this.labels = []
@@ -167,12 +226,12 @@ export class MapController {
     const next = st?.now?.nextStop?.name
     for (const s of md.stops) {
       const key = s.name + '@' + s.lon.toFixed(3) + ',' + s.lat.toFixed(3)
-      const major = s.role !== 'stop'
-      if (seen.has(key)) { if (!major) continue } else seen.add(key)
-      const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-      const m = this._marker(`<b>${esc(s.name)}</b><i>${esc(s.time)}${s.role === 'timing' ? ' · passing' : ''}</i>`, `wr-label ${s.role} ${s.passed ? 'passed' : ''}`, 'left', () => this.h.onEntry?.(s.entryId))
-      m.setLngLat([s.lon, s.lat]).setOffset([9, 0]).addTo(this.map)
-      this.labels.push({ marker: m, el: m.getElement(), lon: s.lon, lat: s.lat, prio: (s.name === next ? 0 : s.role === 'end' ? 1 : s.role === 'port' ? 2 : s.role === 'timing' ? 3 : 5), w: Math.max(s.name.length, 6) * 6.6 + 14, minZoom: s.role === 'stop' ? 9.2 : 0 })
+      if (seen.has(key)) continue
+      seen.add(key)
+      const m = this._marker(`<b>${esc(s.name)}</b><i>${esc(s.time)}${s.role === 'timing' ? ' · passing' : ''}</i>`, `wr-label ${s.role} ${s.passed ? 'passed' : ''} ${s.name === next ? 'next' : ''}`, 'left', () => this.h.onEntry?.(s.entryId))
+      m.setLngLat([s.lon, s.lat]).setOffset([10, 0]).addTo(this.map)
+      // City names come from the hub markers; station names and times appear once zoomed in.
+      this.labels.push({ marker: m, el: m.getElement(), lon: s.lon, lat: s.lat, prio: s.name === next ? 1.5 : s.role === 'timing' ? 5 : s.role === 'port' ? 5.5 : 7, w: Math.max(s.name.length, 6) * 6.8 + 16, hgt: 30, minZoom: s.name === next ? 7 : s.role === 'timing' ? 8.6 : 9.6, dx: 12 })
     }
   }
   _places(md, selectedId) {
@@ -199,7 +258,7 @@ export class MapController {
       const cls = `wr-me ${p.certain ? 'certain' : 'uncertain'} mode-${p.mode}`
       if (!this.me) { this.me = this._marker('', cls, 'center', () => this.h.onMe?.()); this.me.setLngLat([p.lon, p.lat]).addTo(this.map) }
       const el = this.me.getElement()
-      if (el.dataset.k !== cls + icon) { el.className = `maplibregl-marker maplibregl-marker-anchor-center ${cls}`; el.innerHTML = `<span class="ring"></span><span class="dot">${iconSvg(icon, 17)}</span>`; el.dataset.k = cls + icon }
+      if (el.dataset.k !== cls + icon) { el.className = `maplibregl-marker maplibregl-marker-anchor-center ${cls}`; el.innerHTML = `<span class="ring"></span><span class="dot">${iconSvg(icon, 20)}</span>`; el.dataset.k = cls + icon }
       el.title = `Scheduled position: ${p.label || ''}`
       this.me.setLngLat([p.lon, p.lat])
     }
@@ -212,15 +271,38 @@ export class MapController {
   }
   /** Hide labels that would collide; the most important ones win. */
   _declutter() {
-    if (!this.ok || !this.labels.length) return
+    if (!this.ok) return
+    const all = [...this.hubs, ...this.legs, ...this.labels]
+    if (!all.length) return
     const z = this.map.getZoom(), placed = []
+    const c = this.map.getContainer(), W = c.clientWidth, H = c.clientHeight
     const me = this.me ? this.map.project(this.me.getLngLat()) : null
-    for (const l of [...this.labels].sort((a, b) => a.prio - b.prio)) {
+    if (me) placed.push([me.x - 24, me.y - 24, me.x + 24, me.y + 24])
+    const hits = box => placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])
+    const edge = W - Math.max(12, this.pad.right - 14)
+    for (const l of all.sort((a, b) => a.prio - b.prio)) {
+      if (l.leg) {
+        // a transport badge may slide along its line to find a free spot
+        const a = this.map.project(l.a), b = this.map.project(l.b)
+        let spot = null
+        if (z >= l.minZoom && Math.hypot(a.x - b.x, a.y - b.y) >= 90) for (const alt of l.alts) {
+          const p = this.map.project(alt)
+          const box = [p.x - l.w / 2, p.y - l.hgt / 2, p.x + l.w / 2, p.y + l.hgt / 2]
+          if (box[0] < 4 || box[1] < this.pad.top - 20 || box[2] > edge || box[3] > H - this.pad.bottom + 26) continue
+          if (!hits(box)) { spot = { alt, box }; break }
+        }
+        l.el.classList.toggle('hid', !spot)
+        if (spot) { l.marker.setLngLat(spot.alt); placed.push(spot.box) }
+        continue
+      }
       const p = this.map.project([l.lon, l.lat])
-      const box = [p.x + 4, p.y - 15, p.x + 12 + l.w, p.y + 15]
-      let hide = z < l.minZoom
-      if (!hide && me && me.x > box[0] - 16 && me.x < box[2] && Math.abs(me.y - p.y) < 20 && l.prio > 0) hide = true
-      if (!hide) for (const b of placed) if (box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3]) { hide = true; break }
+      const hub = !l.dx
+      // a city name flips to the left of its dot when it would run off the right side
+      const flip = hub && p.x + l.w > edge
+      if (hub && l.flip !== flip) { l.flip = flip; l.el.classList.toggle('flip', flip); l.marker.setOffset([flip ? -(l.el.offsetWidth - 9) - (l.here ? 30 : 0) : (l.here ? 22 : -8), 0]) }
+      const box = flip ? [p.x - l.w, p.y - l.hgt / 2, p.x + 10, p.y + l.hgt / 2] : [p.x - 8 + (l.dx || 0), p.y - l.hgt / 2, p.x + l.w + (l.dx || 0), p.y + l.hgt / 2]
+      let hide = z < l.minZoom || p.x < -60 || p.y < -40 || p.x > W + 60 || p.y > H + 40
+      if (!hide && hits(box)) hide = l.prio > 0
       l.el.classList.toggle('hid', hide)
       if (!hide) placed.push(box)
     }
@@ -229,14 +311,14 @@ export class MapController {
   _fit(bounds, maxZoom, animate = true) {
     if (!this.ok || !bounds) return
     const [[w, s], [e, n]] = bounds
-    const opts = { padding: this.pad, maxZoom, duration: animate ? 650 : 0, essential: true }
+    const opts = { padding: this.pad, maxZoom, duration: animate ? 700 : 0, essential: true }
     if (Math.abs(e - w) < 1e-5 && Math.abs(n - s) < 1e-5) this.map.easeTo({ center: [w, s], zoom: Math.min(maxZoom, 15.5), padding: this.pad, duration: opts.duration, essential: true })
     else this.map.fitBounds([[w, s], [e, n]], opts)
   }
   /** Frame something. `key` identifies the subject so the camera only moves when the subject changes. */
-  frame(bounds, maxZoom, key, force = false) {
+  frame(bounds, maxZoom, key, force = false, nudge = false) {
     if (!this.ok || !this.loaded || !bounds) return
-    if (!force && key === this.sig.frame) return this.keepVisible()
+    if (!force && key === this.sig.frame) return nudge ? this.keepVisible() : undefined
     this.sig.frame = key
     this.userMoved = false
     this._fit(bounds, maxZoom, this.sig.framed === true)
@@ -251,10 +333,12 @@ export class MapController {
       this.map.easeTo({ center: this.me.getLngLat(), padding: this.pad, duration: 400, essential: true })
     }
   }
+  /** Glide to a place, like tapping a city in a travel app. */
   flyTo(lon, lat, zoom = 14.5) {
     if (!this.ok) return
     this.sig.frame = `point:${lon},${lat}`
-    this.map.easeTo({ center: [lon, lat], zoom: Math.max(this.map.getZoom(), zoom), padding: this.pad, duration: 600, essential: true })
+    const target = Math.max(this.map.getZoom(), zoom)
+    this.map.flyTo({ center: [lon, lat], zoom: target, padding: this.pad, speed: 1.3, curve: 1.3, essential: true })
   }
   destroy() { if (this.ok) this.map.remove() }
 }

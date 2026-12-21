@@ -7,7 +7,7 @@ const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendo
   'vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2', 'vendor/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2',
   'js/main.js', 'js/config.js', 'js/store.js', 'js/engine.js', 'js/geo.js', 'js/time.js', 'js/logic.js', 'js/map.js', 'js/ui.js',
   'js/views-today.js', 'js/views-edit.js', 'js/views-bag.js', 'js/views-plan.js', 'icons/icon-180.png', 'icons/icon-192.png']
-const TILE_HOSTS = ['cache.kartverket.no', 'tile.openstreetmap.org']
+const TILE_HOSTS = ['cache.kartverket.no', 'tiles.openfreemap.org']
 const TILE_LIMIT = 4000
 
 self.addEventListener('install', e => {

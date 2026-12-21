@@ -335,7 +335,7 @@ export function EntryDetail({ app, id, onClose }) {
   const quality = r => (r.quality === 'operator' ? 'Verified' : r.quality === 'historic-track' ? 'Approximation' : r.quality === 'routed' ? 'Routed on paths' : 'Direct line')
   return html`<div class="detail">
     <div class="detail-top">
-      <span class="detail-ic"><${Icon} name=${entryIcon(e)} size=${22} /></span>
+      <span class=${`detail-ic ${e.type === 'transport' ? `mode-${e.mode}` : `cat-${e.cat || e.type}`}`}><${Icon} name=${entryIcon(e)} size=${22} /></span>
       <div>
         <p class="kicker">${catLabel(e)}${e.line && e.type === 'transport' ? ` · ${e.line}` : ''}${e.operator ? ` · ${e.operator}` : ''}</p>
         ${e.type === 'transport' && e.s !== null && html`<p class="detail-times"><b>${timeOf(e.s)}</b> ${e.from?.name}${e.from?.detail ? html` <small>${e.from.detail}</small>` : ''}<br /><b>${timeOf(e.e)}</b> ${e.to?.name}${e.to?.detail ? html` <small>${e.to.detail}</small>` : ''}${dateOf(e.e) !== dateOf(e.s) ? html` <small>${fmtDate(dateOf(e.e))}</small>` : ''}</p>

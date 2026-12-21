@@ -220,7 +220,7 @@ function JourneyRow({ app, row, issues }) {
   const calls = row.startsToday && row.endsToday ? mid : row.calls.map(c => c.stop)
   const multi = !(row.startsToday && row.endsToday)
   const shoreStops = calls.filter(s => s.shore)
-  return html`<li class=${`row journey ${cur ? 'cur' : ''} ${past ? 'past' : ''} ${e.active ? '' : 'off'}`} data-entry=${e.id}>
+  return html`<li class=${`row journey mode-${e.mode} ${cur ? 'cur' : ''} ${past ? 'past' : ''} ${e.active ? '' : 'off'}`} data-entry=${e.id}>
     <div class="row-time"><b>${row.startsToday ? timeOf(e.s) : '···'}</b><span>${row.endsToday ? timeOf(e.e) : '···'}</span></div>
     <div class="row-node"><${Icon} name=${entryIcon(e)} size=${17} /></div>
     <div class="row-main">
@@ -243,7 +243,7 @@ function JourneyRow({ app, row, issues }) {
 function VisitRow({ app, row, issues }) {
   const e = row.entry, { T } = app
   const cur = e.active && e.s <= T && T < e.e
-  return html`<li class=${`row visit ${cur ? 'cur' : ''} ${e.e <= T ? 'past' : ''} ${e.active ? '' : 'off'} ${e.status === 'done' ? 'done' : ''}`} data-entry=${e.id}>
+  return html`<li class=${`row visit cat-${e.cat} ${cur ? 'cur' : ''} ${e.e <= T ? 'past' : ''} ${e.active ? '' : 'off'} ${e.status === 'done' ? 'done' : ''}`} data-entry=${e.id}>
     <div class="row-time"><b>${timeOf(e.s)}</b><span>${timeOf(e.e)}</span></div>
     <div class="row-node"><${Icon} name=${entryIcon(e)} size=${17} /></div>
     <div class="row-main">
@@ -314,7 +314,7 @@ export function Timeline({ app, plan }) {
     ${plan.untimed.length > 0 && html`<section class="untimed">
       <h3 class="sec">Any time today <span class="count">${plan.untimed.length}</span></h3>
       <p class="sec-hint">Not on the clock yet. Tap the clock to place one in a free slot.</p>
-      <ul>${plan.untimed.map(e => html`<li key=${e.id} class=${`urow ${e.status === 'done' ? 'done' : ''} ${e.active ? '' : 'off'}`} data-entry=${e.id}>
+      <ul>${plan.untimed.map(e => html`<li key=${e.id} class=${`urow cat-${e.cat} ${e.status === 'done' ? 'done' : ''} ${e.active ? '' : 'off'}`} data-entry=${e.id}>
         <span class="unode"><${Icon} name=${entryIcon(e)} size=${17} /></span>
         <button class="row-hit" onClick=${() => app.openEntry(e.id)}>
           <span class="row-title">${e.title}${e.priority ? html` <span class="prio">priority</span>` : ''}</span>

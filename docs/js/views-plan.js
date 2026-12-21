@@ -64,7 +64,7 @@ function PlanRow({ app, e, row, date, onGrip }) {
   const journey = e.type === 'transport'
   const b = planLabel(e)
   const draggable = e.type === 'visit'
-  return html`<li class=${`prow ${journey ? 'journey' : ''} ${e.active ? '' : 'off'} ${e.status === 'done' ? 'done' : ''}`} data-drop-row=${e.id} data-date=${date ?? ''}>
+  return html`<li class=${`prow ${journey ? `journey mode-${e.mode}` : `cat-${e.cat}`} ${e.active ? '' : 'off'} ${e.status === 'done' ? 'done' : ''}`} data-drop-row=${e.id} data-date=${date ?? ''}>
     <span class="prow-time">${e.s !== null && row ? (row.startsToday === false ? '···' : timeOf(e.s)) : ''}</span>
     <span class="prow-ic"><${Icon} name=${entryIcon(e)} size=${16} /></span>
     <button class="prow-main" onClick=${() => app.openEntry(e.id)}>
@@ -234,7 +234,7 @@ export function MoreView({ app }) {
     <section class="block">
       <h3 class="sec">Map</h3>
       <${Chips} options=${BASE_OPTIONS} value=${app.base} onChange=${app.setBase} />
-      <p class="mute">Background maps come from Kartverket (Norway) or OpenStreetMap. Areas you have looked at stay on this phone and open without a signal; an area you never opened online shows as a plain background, with routes, stops and the plan still there.</p>
+      <p class="mute">Map is a colour street map (OpenFreeMap, OpenStreetMap data). Terrain and Quiet come from Kartverket. Areas you have looked at stay on this phone and open without a signal; an area you never opened online shows as a plain background, with routes, stops and the plan still there.</p>
       <p class="note"><${Icon} name="info" size=${16} />This planner never asks for your location and has no GPS. The marker is where the timetable says we should be.</p>
     </section>
 

@@ -21,9 +21,9 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
 function summarize(st, T) {
   const n = st.now || {}
   const e = n.entry
-  if (n.kind === 'journey') return { icon: entryIcon(e), text: `${e.line || modeWord(e.mode)} ${e.from?.name} → ${e.to?.name}`, sub: n.nextStop ? `next ${n.nextStop.name} ${timeOf(n.nextStop.arrMs)}` : '', right: `${Math.floor(n.pct * 100 + 1e-6)}%`, small: `${fmtDur(Math.round(n.remainingMs / 60000))} left` }
-  if (n.kind === 'transfer' || n.kind === 'departure') return { icon: entryIcon(e), text: `${timeOf(e.s)} ${e.line || modeWord(e.mode)} to ${e.to?.name}`, sub: n.board.place.name, right: fmtCountdown(e.s - T), small: n.kind === 'transfer' ? `of ${fmtDur(n.totalMin)} transfer` : 'to departure' }
-  if (n.kind === 'port') return { icon: 'anchor', text: `${n.stop.name} · ${n.shoreNow ? n.shoreNow.title : 'time ashore'}`, sub: `all aboard ${timeOf(n.allAboardMs)}`, right: fmtCountdown(n.allAboardMs - T), small: 'to all aboard' }
+  if (n.kind === 'journey') return { tone: `mode-${e.mode}`, icon: entryIcon(e), text: `${e.line || modeWord(e.mode)} ${e.from?.name} → ${e.to?.name}`, sub: n.nextStop ? `next ${n.nextStop.name} ${timeOf(n.nextStop.arrMs)}` : '', right: `${Math.floor(n.pct * 100 + 1e-6)}%`, small: `${fmtDur(Math.round(n.remainingMs / 60000))} left` }
+  if (n.kind === 'transfer' || n.kind === 'departure') return { tone: `mode-${e.mode}`, icon: entryIcon(e), text: `${timeOf(e.s)} ${e.line || modeWord(e.mode)} to ${e.to?.name}`, sub: n.board.place.name, right: fmtCountdown(e.s - T), small: n.kind === 'transfer' ? `of ${fmtDur(n.totalMin)} transfer` : 'to departure' }
+  if (n.kind === 'port') return { tone: 'mode-ship', icon: 'anchor', text: `${n.stop.name} · ${n.shoreNow ? n.shoreNow.title : 'time ashore'}`, sub: `all aboard ${timeOf(n.allAboardMs)}`, right: fmtCountdown(n.allAboardMs - T), small: 'to all aboard' }
   if (n.kind === 'visit') return { icon: entryIcon(e), text: e.title, sub: n.leave ? `leave by ${timeOf(n.leave.leaveByMs)}` : `until ${timeOf(e.e)}`, right: fmtDur(Math.round(n.leftMs / 60000)), small: 'left' }
   if (n.kind === 'arrived') return { icon: entryIcon(e), text: `Arrived · ${n.place?.name}`, sub: n.nextItem ? `next ${n.nextItem.title}` : '', right: '100%', small: timeOf(e.e) }
   if (n.kind === 'pretrip') return { icon: 'today', text: 'Before the trip', sub: `${e.line} ${fmtDate(e.date)} ${timeOf(e.s)}`, right: fmtCountdown(n.inMs), small: 'to departure' }
@@ -59,10 +59,10 @@ function App() {
   const [tab, setTabRaw] = useState('today')
   const [sheet, setSheet] = useState('half')
   const [modal, setModal] = useState(null)
-  const [cam, setCam] = useState({ follow: true, mode: 'leg', nonce: 0 })
+  const [cam, setCam] = useState({ follow: true, mode: 'day', nonce: 0 })
   const [mapState, setMapState] = useState({ ok: true, tiles: true })
   const [bearing, setBearing] = useState(0)
-  const [base, setBaseRaw] = useState(() => lsGet('wr.base', 'quiet'))
+  const [base, setBaseRaw] = useState(() => lsGet('wr.base2', 'map'))
   const [pick, setPick] = useState(null)
   const [dates, setDates] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -88,9 +88,9 @@ function App() {
     if (!starts.length) return 9 * 60
     return Math.max(0, Math.round((Math.min(...starts) - d0) / 60000) - 10)
   }
-  const goDate = d => { setDates(false); if (d === today) return setView({ follow: true, date: null, min: 0, playing: false }); setView({ follow: false, date: d, min: defaultMin(d), playing: false }); setCam(c => ({ ...c, follow: true, mode: c.mode === 'trip' ? 'day' : c.mode, nonce: c.nonce + 1 })) }
+  const goDate = d => { setDates(false); if (d === today) return setView({ follow: true, date: null, min: 0, playing: false }); setView({ follow: false, date: d, min: defaultMin(d), playing: false }); setCam(c => ({ follow: true, mode: 'day', nonce: c.nonce + 1 })) }
   const stepDate = n => goDate(addDays(date, n))
-  const backToNow = () => { setView({ follow: true, date: null, min: 0, playing: false }); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 })) }
+  const backToNow = () => { setView({ follow: true, date: null, min: 0, playing: false }); setCam(c => ({ follow: true, mode: 'day', nonce: c.nonce + 1 })) }
   const setMin = (min, keepPlaying = false) => setView(v => ({ follow: false, date: v.follow ? today : v.date, min: Math.max(0, Math.min(1439, Math.round(min))), playing: keepPlaying && v.playing }))
   const curMin = view.follow ? minOfDay(timeOf(now)) : view.min
   useEffect(() => {
@@ -112,7 +112,8 @@ function App() {
   useEffect(() => {
     if (!S.store.signedIn || ctl.current || !mapEl.current) return
     const c = new MapController(mapEl.current, {
-      onStatus: s => setMapState(m => ({ ...m, ...s, ready: (m.ready || 0) + 1 })),
+      onStatus: s => { setMapState(m => ({ ...m, ...s, ready: (m.ready || 0) + 1 })); if (s.fallback && s.base) setBaseRaw(s.base) },
+      onHub: h => { setCam(x => ({ ...x, follow: false })); ctl.current?.flyTo(h.lon, h.lat, h.minor ? 11.5 : 12.4) },
       onUserMove: () => setCam(x => (x.follow ? { ...x, follow: false } : x)),
       onBearing: b => setBearing(Math.round(b)),
       onEntry: id => openEntryRef.current?.(id),
@@ -124,26 +125,27 @@ function App() {
     return () => { c.destroy(); ctl.current = null }
   }, [S.store.signedIn])
   const sheetH = wide ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
-  useEffect(() => { ctl.current?.setPadding(wide ? { top: 84, bottom: 40, left: 40, right: 40 } : { top: 78, bottom: sheetH + 30, left: 28, right: 64 }) }, [wide, sheetH])
+  useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: sheetH + 66, left: 30, right: 74 }) }, [wide, sheetH])
   useEffect(() => { ctl.current?.update({ md, st, selectedId: selected }) }, [md, st, selected, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
   useEffect(() => {
     const c = ctl.current
     if (!c || !cam.follow) return
     let f = null, key = ''
-    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.filter(p => !p.idea).map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), st.position ? [st.position.lon, st.position.lat] : null]
+    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), st.position ? [st.position.lon, st.position.lat] : null]
+    const travelToday = md.all.filter(a => a.today).map(a => a.entryId).join(',')
     if (cam.mode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
-    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: 13.5 }; key = `day|${date}|${md.day.length}|${md.places.length}` }
+    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.length}` }
     else {
       f = focusFor(model, st, date)
       const n = st.now || {}
       key = `leg|${date}|${n.kind}|${n.entry?.id || ''}|${n.fromStop?.name || ''}|${n.nextStop?.name || ''}|${n.shoreNow?.id || ''}`
     }
     if (!f || !f.bounds) { f = { bounds: boundsOf(dayPts()) || boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[a.coords.length - 1]])), maxZoom: 12 }; key += '|fallback' }
-    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false)
+    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, cam.mode === 'leg')
   }, [cam.follow, cam.mode, cam.nonce, md, st, sheetH, wide, mapState.ready])
   useEffect(() => { ctl.current?.setPickMode(!!pick) }, [pick])
-  const setBase = b => { setBaseRaw(b); lsSet('wr.base', b); ctl.current?.setBase(b) }
+  const setBase = b => { setBaseRaw(b); lsSet('wr.base2', b); ctl.current?.setBase(b) }
 
   // ── actions shared with the views ──
   const setTab = t => { setTabRaw(t); if (t === 'map') setSheet('peek'); else if (t === 'today' && sheet === 'peek') setSheet('half') }
@@ -235,6 +237,7 @@ function App() {
     <div class="stage">
       <div class="map" ref=${mapEl} aria-label="Map of the planned route"></div>
       ${!mapState.ok && html`<div class="mapnote solid"><${Icon} name="map" size=${18} />${mapState.reason || 'The map is not available.'}</div>`}
+      ${mapState.ok && mapState.fallback && mapState.tiles !== false && html`<div class="mapnote"><${Icon} name="info" size=${16} />The colour map could not be loaded here, so the terrain map is showing.</div>`}
       ${mapState.ok && mapState.tiles === false && html`<div class="mapnote"><${Icon} name="offline" size=${16} />Background map not available right now. Routes, stops and the plan still work.</div>`}
 
       <div class="topbar">
@@ -255,7 +258,7 @@ function App() {
       <div class="mapctl">
         ${!cam.follow && html`<button class="mapbtn follow" onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} />Follow plan</button>`}
         <div class="seg" role="group" aria-label="Map view">
-          ${[['leg', 'Now'], ['day', 'Day'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 }))}>${label}</button>`)}
+          ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 }))}>${label}</button>`)}
         </div>
         ${bearing !== 0 && html`<button class="mapbtn round" aria-label="Rotate the map north up" onClick=${() => ctl.current?.resetNorth()}><span style=${`display:inline-block;transform:rotate(${-bearing}deg)`}><${Icon} name="up" size=${18} /></span></button>`}
         ${!wide && html`<button class="mapbtn round" aria-label=${peek ? 'Show the day panel' : 'Full-screen map'} onClick=${() => setTab(peek ? 'today' : 'map')}><${Icon} name=${peek ? 'collapse' : 'expand'} size=${18} /></button>`}
@@ -268,7 +271,7 @@ function App() {
       ${!wide && panelTab === 'today' && html`<div class="grab" onPointerDown=${dragSheet} role="button" tabindex="0" aria-label="Resize the panel" onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab(peek ? 'today' : 'map') } }}><i></i></div>`}
       ${panelTab === 'today' && timeBar}
       ${panelTab === 'today' && peek && html`<button class="strip" onClick=${() => setTab('today')}>
-        <span class="strip-ic"><${Icon} name=${sum.icon} size=${20} /></span>
+        <span class=${`strip-ic ${sum.tone || ''}`}><${Icon} name=${sum.icon} size=${20} /></span>
         <span class="strip-main"><b>${sum.text}</b><small>${sum.sub}</small></span>
         <span class="strip-right"><b>${sum.right}</b><small>${sum.small}</small></span></button>`}
       <div class="panel-scroll" key=${panelTab}>

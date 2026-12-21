@@ -586,7 +586,52 @@ export function mapData(model, date, T) {
     if (!onDay && (e.date || (e.forDate && e.forDate !== date))) continue
     places.push({ entryId: e.id, name: e.place.name || e.title, title: e.title, lon: ll[0], lat: ll[1], cat: e.type === 'stay' ? 'stay' : e.cat || 'custom', idea: !e.date && e.type !== 'stay', status: e.status, timed: e.s !== null, time: e.s !== null ? timeOf(e.s) : null })
   }
-  return { all, day, stops, places, gaps: gapsOut }
+  // The places we travel between (for named city markers) and one badge per journey.
+  const hubs = []
+  const touch = (name, p, ms, kind) => {
+    const ll = lonLat(p)
+    if (!ll || !name) return
+    const clean = String(name).replace(/\s+(S|stasjon)$/i, '')
+    let h = hubs.find(x => haversine([x.lon, x.lat], ll) < 3000)
+    if (!h) { h = { name: clean, lon: ll[0], lat: ll[1], times: [], minor: true, firstKind: kind }; hubs.push(h) }
+    else if (clean.length < h.name.length) h.name = clean
+    if (kind !== 'port') h.minor = false
+    h.times.push(ms); h.lastKind = kind
+  }
+  const legs = []
+  for (const j of model.journeys) {
+    const first = j.stops[0], last = j.stops[j.stops.length - 1]
+    touch(j.from?.name || first.name, first, j.s, 'dep')
+    touch(j.to?.name || last.name, last, j.e, 'arr')
+    for (const st of j.stops.slice(1, -1)) { if (st.shore) { touch(st.name, st, st.arrMs, 'shore'); touch(st.name, st, st.depMs, 'shore') } else if (st.port) touch(st.name, st, st.arrMs, 'port') }
+    const route = model.routes.get(j.route)
+    if (route && route.line.len) {
+      const today = j.s < d1 && j.e > d0
+      const f0 = today && j.s < d0 ? fAt(model, j, d0) : 0, f1 = today && j.e > d1 ? fAt(model, j, d1) : 1
+      const m = route.line.pointAt((f0 + f1) / 2), a = route.line.pointAt(f0), b = route.line.pointAt(f1)
+      const alts = [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(f0 + (f1 - f0) * k); return [q.lon, q.lat] })
+      legs.push({ entryId: j.id, mode: j.mode, label: j.line || j.vehicle || '', lon: m.lon, lat: m.lat, alts, a: [a.lon, a.lat], b: [b.lon, b.lat], today })
+    }
+  }
+  const dm = ms => { const d = dateOf(ms); return `${d.slice(8, 10)}.${d.slice(5, 7)}` }
+  for (const h of hubs) {
+    h.times.sort((x, y) => x - y)
+    const todays = [...new Set(h.times.filter(t => t >= d0 && t < d1).map(t => timeOf(t)))]
+    h.today = todays.length > 0
+    const first = dm(h.times[0]), lastD = dm(h.times[h.times.length - 1])
+    h.sub = h.today ? todays.slice(0, 3).join(' · ') : (first === lastD ? first : h.firstKind === 'dep' && h.lastKind === 'arr' ? `${first} · ${lastD}` : `${first}–${lastD}`)
+    h.here = !!(positionHint(model, T) && haversine([h.lon, h.lat], positionHint(model, T)) < 3000)
+  }
+  return { all, day, stops, places, gaps: gapsOut, hubs, legs }
+}
+/** A cheap "which city are we in" for highlighting a hub: the last planned place with coordinates. */
+function positionHint(model, T) {
+  const cur = model.journeys.find(j => j.s <= T && T < j.eEst)
+  if (cur) { const port = shoreStopAt(cur, T); return port ? lonLat(port) : null }
+  const lp = lastPlanned(model, T)
+  if (lp) return lonLat(lp.place)
+  const next = model.journeys.find(j => j.s > T)
+  return next ? lonLat(next.stops[0]) : null
 }
 
 /** Bounding box [[w,s],[e,n]] of a list of [lon,lat] points. */

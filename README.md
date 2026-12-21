@@ -81,5 +81,5 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 ## Credits
 
 MapLibre GL JS, Preact and htm, Schibsted Grotesk (SIL OFL). Background maps
-© Kartverket and © OpenStreetMap contributors. Place search by Photon
+by OpenFreeMap (© OpenMapTiles, © OpenStreetMap contributors) and © Kartverket. Place search by Photon
 (OpenStreetMap data). Weather from MET Norway.
