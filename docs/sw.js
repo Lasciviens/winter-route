@@ -5,7 +5,7 @@
 // Map tiles that were looked at stay available, and tiles saved on purpose
 // ("Save the maps along the route") are kept apart so they are never pruned.
 // Trip data is never cached here: it lives in IndexedDB.
-const VERSION = 'r4' // change on every release, or phones keep the old files
+const VERSION = 'r5' // change on every release, or phones keep the old files
 const SHELL = `wr-shell-${VERSION}`
 const TILES = 'wr-tiles-v1'
 const KEEP = 'wr-tiles-keep'
