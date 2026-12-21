@@ -1,36 +1,40 @@
-// Offline support. The app shell is fetched fresh when there is a connection
-// and served from the cache when there is not. Map tiles that were looked at
-// stay available. Trip data is never cached here: it lives in IndexedDB.
-const SHELL = 'wr-shell-v1'
+// Offline support. Each release of the app is stored whole, under its own
+// name, and then served from the phone: a start in a tunnel is as fast as one
+// on Wi-Fi, and files from two releases are never mixed. A new release is
+// fetched in the background and used from the next start.
+// Map tiles that were looked at stay available, and tiles saved on purpose
+// ("Save the maps along the route") are kept apart so they are never pruned.
+// Trip data is never cached here: it lives in IndexedDB.
+const VERSION = 'r2' // change on every release, or phones keep the old files
+const SHELL = `wr-shell-${VERSION}`
 const TILES = 'wr-tiles-v1'
+const KEEP = 'wr-tiles-keep'
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendor/maplibre-gl.css', 'vendor/maplibre-gl.js', 'vendor/preact-htm.js',
   'vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2', 'vendor/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2',
   'js/main.js', 'js/config.js', 'js/store.js', 'js/engine.js', 'js/geo.js', 'js/time.js', 'js/logic.js', 'js/map.js', 'js/ui.js',
-  'js/views-today.js', 'js/views-edit.js', 'js/views-bag.js', 'js/views-plan.js', 'icons/icon-180.png', 'icons/icon-192.png']
+  'js/views-today.js', 'js/views-edit.js', 'js/views-bag.js', 'js/views-plan.js', 'js/views-extra.js', 'js/sun.js', 'js/ics.js', 'js/offline.js',
+  'icons/icon-180.png', 'icons/icon-192.png']
 const TILE_HOSTS = ['cache.kartverket.no', 'tiles.openfreemap.org']
 const TILE_LIMIT = 4000
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => Promise.allSettled(FILES.map(f => c.add(new Request(f, { cache: 'reload' }))))).then(() => self.skipWaiting()))
+  // All or nothing: a release that could not be fetched completely is not used.
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== SHELL && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim()))
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== SHELL && k !== TILES && k !== KEEP).map(k => caches.delete(k)))).then(() => self.clients.claim()))
 })
 
 async function shell(req) {
   const cache = await caches.open(SHELL)
-  try {
-    const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000))])
-    if (res && res.ok) cache.put(req, res.clone())
-    return res
-  } catch {
-    const hit = (await cache.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? await cache.match('index.html') || await cache.match('./') : null)
-    if (hit) return hit
-    return fetch(req)
-  }
+  const hit = (await cache.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? (await cache.match('index.html')) || (await cache.match('./')) : null)
+  if (hit) return hit
+  return fetch(req)
 }
 let puts = 0
 async function tile(req) {
+  const kept = await (await caches.open(KEEP)).match(req)
+  if (kept) return kept
   const cache = await caches.open(TILES)
   const hit = await cache.match(req)
   if (hit) return hit

@@ -7,6 +7,7 @@ import { dayPlan } from './engine.js'
 import { bagCount, sortBetween, dropStart } from './logic.js'
 import { bagItems } from './views-bag.js'
 import { BASE_OPTIONS } from './map.js'
+import { TripNumbers } from './views-extra.js'
 import * as S from './store.js'
 
 // ── drag and drop (pointer events, so it works with a thumb) ────────────────
@@ -196,7 +197,7 @@ export function MoreView({ app }) {
   const status = S.saveStatus()
   const trip = st.trip
   const prep = S.all('prep'); const prepDone = prep.filter(p => p.data.done).length
-  const routes = [...model.routes.values()].sort((a, b) => (a.mode === 'walk') - (b.mode === 'walk') || a.name.localeCompare(b.name))
+  const routes = [...model.routes.values()].sort((a, b) => (a.mode === 'walk') - (b.mode === 'walk') || String(a.name || '').localeCompare(String(b.name || '')))
   const untraced = model.journeys.filter(j => !model.routes.get(j.route)?.line.len)
   const q = r => (r.quality === 'operator' ? 'Verified' : r.quality === 'historic-track' ? 'Approximation' : r.quality === 'routed' ? 'Routed on paths' : 'Direct line')
   const setCfg = (k, v) => S.put('settings', 'settings', { ...(S.get('settings')?.data || {}), [k]: Math.max(0, Math.min(120, +v || 0)) })
@@ -216,6 +217,19 @@ export function MoreView({ app }) {
     </section>`}
 
     <section class="block">
+      <h3 class="sec">On the way</h3>
+      <div class="tools">
+        <button onClick=${() => app.open({ type: 'bookings' })}><${Icon} name="ticket" size=${20} /><span><b>Tickets and bookings</b><small>References, seats and cabins in order</small></span><${Icon} name="right" size=${16} /></button>
+        <button onClick=${() => app.open({ type: 'spending' })}><${Icon} name="wallet" size=${20} /><span><b>Spending</b><small>Who paid, and who owes whom</small></span><${Icon} name="right" size=${16} /></button>
+        <button onClick=${() => app.open({ type: 'offline' })}><${Icon} name="download" size=${20} /><span><b>Ready for no signal</b><small>Save the maps, calendar alarms, a backup</small></span><${Icon} name="right" size=${16} /></button>
+        <button onClick=${() => app.open({ type: 'safety' })}><${Icon} name="phone" size=${20} /><span><b>If something goes wrong</b><small>Emergency numbers and our key information</small></span><${Icon} name="right" size=${16} /></button>
+        <button onClick=${() => app.open({ type: 'activity' })}><${Icon} name="people" size=${20} /><span><b>From the other phone</b><small>${S.store.unseen > 0 ? `${S.store.unseen} new change${S.store.unseen > 1 ? 's' : ''}` : 'Recent changes, and a note to send'}</small></span>${S.store.unseen > 0 ? html`<i class="newdot"></i>` : ''}<${Icon} name="right" size=${16} /></button>
+      </div>
+    </section>
+
+    <${TripNumbers} app=${app} />
+
+    <section class="block">
       <h3 class="sec">Saving and the other phone</h3>
       <p class=${`statusline ${status.tone}`}><span class="dot"></span><b>${status.label}</b></p>
       ${status.detail && html`<p class="mute">${status.detail}</p>`}
@@ -231,6 +245,12 @@ export function MoreView({ app }) {
       <h3 class="sec">Who is holding this phone</h3>
       <${Field} label="My name" hint="Shown on the other phone next to what you pack or change."><input value=${profile.name || ''} onInput=${e => S.put(`profile:${me}`, 'profile', { ...profile, name: e.target.value.slice(0, 40) })} placeholder=${me === 'a' ? 'Traveller 1' : 'Traveller 2'} autocomplete="given-name" /><//>
       <p class="mute">Travelling with ${S.memberName(S.partnerSlot(), 'your partner')}.</p>
+    </section>
+
+    <section class="block">
+      <h3 class="sec">Appearance</h3>
+      <${Chips} options=${[{ id: 'auto', label: 'Follow the phone' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} value=${app.theme} onChange=${app.setTheme} />
+      ${app.wakeLock && html`<label class="check"><input type="checkbox" checked=${app.awake} onChange=${e => app.setAwake(e.target.checked)} /> Keep the screen on while a departure, a transfer or an all-aboard time is counting down</label>`}
     </section>
 
     <section class="block">

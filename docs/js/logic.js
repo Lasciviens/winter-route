@@ -99,3 +99,22 @@ export function sortBetween(before, after) {
 
 export const addMinutes = (start, dur) => hm(minOfDay(start) + dur)
 export const validRange = (date, start) => isFinite(toMs(`${date}T${start}`))
+
+/**
+ * Shared spending: who paid what, and who owes whom.
+ * An expense is { amount, paidBy: 'a'|'b', forWhom: 'both'|'a'|'b' }. "both" is split evenly.
+ * owedToA > 0 means b owes a that much; < 0 means a owes b.
+ */
+export function spendTotals(expenses) {
+  let a = 0, b = 0, owedToA = 0
+  for (const x of expenses) {
+    const amt = +x.amount
+    if (!isFinite(amt) || amt <= 0) continue
+    const payer = x.paidBy === 'b' ? 'b' : 'a', other = payer === 'a' ? 'b' : 'a'
+    if (payer === 'a') a += amt; else b += amt
+    const share = x.forWhom === other ? amt : x.forWhom === payer ? 0 : amt / 2
+    owedToA += payer === 'a' ? share : -share
+  }
+  const r = n => Math.round(n * 100) / 100
+  return { a: r(a), b: r(b), total: r(a + b), owedToA: r(owedToA) }
+}

@@ -12,11 +12,22 @@ import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
 import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-bag.js'
 import { PlanView, MoreView, ShortlistBody, ConflictsBody, SignIn } from './views-plan.js'
+import { BookingsBody, SpendingBody, ActivityBody, SafetyBody, OfflineBody } from './views-extra.js'
 
 const WIDE = '(min-width: 960px)'
 const ceil5 = ms => Math.ceil(ms / 300000) * 300000
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
 const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
+
+// Light or dark. 'auto' follows the phone; the choice is kept on this device only.
+const darkQuery = matchMedia('(prefers-color-scheme: dark)')
+export function applyTheme(choice = lsGet('wr.theme', 'auto')) {
+  const dark = choice === 'dark' || (choice === 'auto' && darkQuery.matches)
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#131c26' : '#f8fafc')
+}
+applyTheme()
+darkQuery.addEventListener('change', () => applyTheme())
 
 function summarize(st, T) {
   const n = st.now || {}
@@ -48,7 +59,13 @@ function App() {
   useEffect(() => {
     const tick = () => setNow(Date.now())
     const t = setInterval(tick, 10000)
-    const vis = () => { if (!document.hidden) tick() }
+    let hiddenAt = 0
+    const vis = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return }
+      tick()
+      // A phone taken out of a pocket must show now, not a preview left open earlier.
+      if (hiddenAt && Date.now() - hiddenAt > 90000) setView(v => (v.follow ? v : { follow: true, date: null, min: 0, playing: false }))
+    }
     document.addEventListener('visibilitychange', vis); window.addEventListener('pageshow', tick); window.addEventListener('focus', tick)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pageshow', tick); window.removeEventListener('focus', tick) }
   }, [])
@@ -66,8 +83,13 @@ function App() {
   const [pick, setPick] = useState(null)
   const [dates, setDates] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [theme, setThemeRaw] = useState(() => lsGet('wr.theme', 'auto'))
+  const setTheme = t => { setThemeRaw(t); lsSet('wr.theme', t); applyTheme(t) }
+  const [awake, setAwakeRaw] = useState(() => lsGet('wr.awake', '1') === '1')
+  const setAwake = on => { setAwakeRaw(on); lsSet('wr.awake', on ? '1' : '0') }
 
   const model = useMemo(() => buildModel(S.store.docs.values()), [S.store.version])
+
   const date = view.follow ? today : view.date
   const T = view.follow ? now : toMs(`${date}T${hm(view.min)}`)
   const st = useMemo(() => stateAt(model, T), [model, T])
@@ -112,6 +134,16 @@ function App() {
     const m = /[#&]t=(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(location.hash)
     if (m && isTime(m[2])) setView({ follow: false, date: m[1], min: minOfDay(m[2]), playing: false })
   }, [])
+
+  // Keep the screen on while a departure or a transfer is counting down (where the phone allows it).
+  const urgent = awake && view.follow && !!st.now && (st.now.kind === 'transfer' || st.now.kind === 'departure' || (st.now.kind === 'port' && st.now.allAboardMs - T < 45 * 60000))
+  useEffect(() => {
+    if (!urgent || !navigator.wakeLock) return
+    let lock = null, off = false
+    const get = () => { if (!document.hidden) navigator.wakeLock.request('screen').then(l => { if (off) l.release().catch(() => {}); else lock = l }).catch(() => {}) }
+    get(); document.addEventListener('visibilitychange', get)
+    return () => { off = true; document.removeEventListener('visibilitychange', get); lock?.release().catch(() => {}) }
+  }, [urgent])
 
   // ── map ──
   const mapEl = useRef(null), ctl = useRef(null), sheetEl = useRef(null)
@@ -192,7 +224,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1) }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -236,6 +268,11 @@ function App() {
     if (m.type === 'prep') return html`<${Sheet} title="Preparation" kicker="Before we leave" onClose=${close} tall=${true}><${PrepBody} /><//>`
     if (m.type === 'shortlist') return html`<${Sheet} title="Shortlist" kicker="Ideas without a date" onClose=${close} tall=${true}><${ShortlistBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'conflicts') return html`<${Sheet} title="Edits to settle" onClose=${close}><${ConflictsBody} onClose=${close} /><//>`
+    if (m.type === 'bookings') return html`<${Sheet} title="Tickets and bookings" kicker=${S.store.tripName} onClose=${close} tall=${true}><${BookingsBody} app=${app} /><//>`
+    if (m.type === 'spending') return html`<${Sheet} title="Spending" kicker="Who paid, and who owes whom" onClose=${close} tall=${true}><${SpendingBody} app=${app} /><//>`
+    if (m.type === 'activity') return html`<${Sheet} title="From the other phone" kicker="Recent changes" onClose=${close} tall=${true}><${ActivityBody} app=${app} onClose=${close} /><//>`
+    if (m.type === 'safety') return html`<${Sheet} title="If something goes wrong" kicker="Emergency and key information" onClose=${close} tall=${true}><${SafetyBody} app=${app} /><//>`
+    if (m.type === 'offline') return html`<${Sheet} title="Ready for no signal" kicker="Tunnels and open sea" onClose=${close} tall=${true}><${OfflineBody} app=${app} /><//>`
     if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
     return null
   })()
@@ -284,7 +321,9 @@ function App() {
       <div class="panel-scroll" key=${panelTab}>
         ${panelTab === 'today' && !peek && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
           <div class="btnrow wrap pad"><button class="btn" onClick=${addNew}><${Icon} name="plus" size=${18} />Add</button>
-            <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button></div>`}
+            <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button>
+            <button class="btn ghost" onClick=${() => open({ type: 'bookings' })}><${Icon} name="ticket" size=${18} />Bookings</button>
+            <button class="btn ghost" onClick=${() => open({ type: 'spending' })}><${Icon} name="wallet" size=${18} />Spending</button></div>`}
         ${panelTab === 'plan' && html`<${PlanView} app=${app} />`}
         ${panelTab === 'bag' && html`<${BagView} app=${app} />`}
         ${panelTab === 'more' && html`<${MoreView} app=${app} />`}
@@ -296,13 +335,13 @@ function App() {
     <nav class="tabbar" aria-label="Sections">
       ${[['today', 'Today', 'today'], ['map', 'Map', 'map'], ['plan', 'Plan', 'plan'], ['bag', 'Bag', 'bag'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
         <button key=${id} class=${tab === id || (wide && id === 'today' && tab === 'map') ? 'on' : ''} aria-current=${tab === id ? 'page' : undefined} onClick=${() => setTab(id)}>
-          <span class="tab-ic"><${Icon} name=${icon} size=${22} />${id === 'bag' && bag.total > 0 && html`<i class=${bag.packed === bag.total ? 'full' : ''}>${bag.packed}/${bag.total}</i>`}${id === 'more' && S.store.conflicts.length > 0 && html`<i class="warn">!</i>`}</span>
+          <span class="tab-ic"><${Icon} name=${icon} size=${22} />${id === 'bag' && bag.total > 0 && html`<i class=${bag.packed === bag.total ? 'full' : ''}>${bag.packed}/${bag.total}</i>`}${id === 'more' && S.store.conflicts.length > 0 ? html`<i class="warn">!</i>` : id === 'more' && S.store.unseen > 0 ? html`<i>${S.store.unseen}</i>` : ''}</span>
           <span>${label}</span></button>`)}
     </nav>
 
     ${modalView}
     ${S.store.toast && html`<div class=${`toast ${S.store.toast.kind}`} role="status" key=${S.store.toast.id}>
-      <span>${S.store.toast.text}</span>
+      <span onClick=${() => { if (S.store.toast?.kind === 'partner') { S.clearToast(); open({ type: 'activity' }) } }}>${S.store.toast.text}</span>
       ${S.store.toast.undo && html`<button class="btn small" onClick=${() => S.undo()}><${Icon} name="undo" size=${16} />Undo</button>`}
       <button class="iconbtn quiet small" aria-label="Dismiss" onClick=${() => S.clearToast()}><${Icon} name="x" size=${16} /></button></div>`}
   </div>`
@@ -321,5 +360,8 @@ S.init().then(() => render(html`<${App} />`, document.getElementById('app')))
 render(html`<div class="boot">Opening…</div>`, document.getElementById('app'))
 
 if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+  // A new release was fetched in the background: it is used from the next start.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) S.showToast('Updated. Close and reopen the app to use the new version.', { long: true }) })
 }

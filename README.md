@@ -55,12 +55,29 @@ by the server and merged on the phone field by field. If both people changed
 the same field, the other phone's value is shown and yours is kept until you
 choose. Each phone asks the server for changes every few seconds while open.
 
+## On the way
+
+Beyond the plan itself the app has: daylight times for the scheduled position
+(worked out on the phone), a card for tomorrow in the evening, every booking in
+one list, shared spending with who-owes-whom, a feed of what the other phone
+changed, emergency numbers with a shared note, day notes, a dark theme, and a
+page for getting ready for no signal: saving the map along the route, a
+calendar file with alarms, and a backup file.
+
+## Releasing
+
+`docs/sw.js` stores each release whole on the phone and serves it from there,
+so a start without a signal is instant and files of two releases never mix.
+**Change `VERSION` in `docs/sw.js` on every release**, and list any new file in
+`FILES` (a test checks the list). Phones fetch a new release in the background
+and use it from the next start.
+
 ## Run it locally
 
 ```bash
 npm install
 npm run dev      # http://localhost:8787 with an in-process Postgres (PGlite) running sql/schema.sql
-npm test         # access rules, the save protocol, two simulated phones, the schedule engine
+npm test         # access rules, the save protocol, two simulated phones, the schedule engine, daylight, spending
 ```
 
 The local server stands in for the Supabase Data API and calls the functions as
@@ -75,6 +92,9 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 | `docs/js/engine.js` | Schedule engine: current activity, next commitment, margins, conflicts, scheduled position |
 | `docs/js/store.js` | Local-first store, outbox, merge, sync |
 | `docs/js/map.js` | MapLibre map, route layers, markers |
+| `docs/js/views-extra.js` | Bookings, spending, change feed, safety card, offline page |
+| `docs/js/sun.js`, `ics.js`, `offline.js` | Daylight, calendar file, saving map tiles |
+| `docs/sw.js` | Offline worker: one stored release, kept map tiles |
 | `sql/schema.sql` | Tables and the two access functions |
 | `tests/` | Tests (invented data only) |
 

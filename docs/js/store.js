@@ -33,22 +33,33 @@ function db() {
   if (!dbp) dbp = new Promise((resolve, reject) => {
     const req = indexedDB.open('winter-route', 1)
     req.onupgradeneeded = () => { for (const n of ['docs', 'outbox', 'kv']) if (!req.result.objectStoreNames.contains(n)) req.result.createObjectStore(n) }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onsuccess = () => { req.result.onclose = () => { dbp = null }; req.result.onversionchange = () => { req.result.close(); dbp = null }; resolve(req.result) }
+    req.onerror = () => { dbp = null; reject(req.error) }
   })
   return dbp
 }
+let idbWarned = false
 async function idb(storeName, mode, fn) {
-  try {
-    const d = await db()
-    return await new Promise((resolve, reject) => {
-      const tx = d.transaction(storeName, mode)
-      const out = fn(tx.objectStore(storeName))
-      tx.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined)
-      tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(tx.error)
-    })
-  } catch (e) { console.warn('local storage failed', e); return undefined }
+  // A phone can drop the database connection while the app sleeps: open it again and retry once.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const d = await db()
+      return await new Promise((resolve, reject) => {
+        const tx = d.transaction(storeName, mode)
+        const out = fn(tx.objectStore(storeName))
+        tx.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined)
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
+      })
+    } catch (e) {
+      dbp = null
+      if (attempt === 1) {
+        console.warn('local storage failed', e)
+        if (mode === 'readwrite' && !idbWarned && store.ready) { idbWarned = true; showToast('This phone could not store a change. Keep the app open until it shows Saved.', { kind: 'bad' }) }
+      }
+    }
+  }
+  return undefined
 }
 const idbPut = (s, k, v) => idb(s, 'readwrite', o => o.put(v, k))
 const idbDel = (s, k) => idb(s, 'readwrite', o => o.delete(k))
@@ -65,6 +76,7 @@ export const store = {
   version: 0,              // bumps on every change to documents
   sync: { state: 'idle', error: '', lastOk: 0, online: navigator.onLine !== false },
   undoStack: [], toast: null,
+  activity: [],            // what the other phone changed, newest first (this device's record)
 }
 let batch = null, emitQueued = false, syncTimer = null, syncing = false, pollTimer = null
 
@@ -92,7 +104,7 @@ export async function init() {
   const [docs, outbox, kv] = await Promise.all([idbAll('docs'), idbAll('outbox'), idbGet('kv', 'state')])
   for (const d of docs || []) store.docs.set(d.id, d)
   for (const o of outbox || []) store.outbox.set(o.id, o)
-  if (kv) Object.assign(store, { members: kv.members || [], me: kv.me || null, slot: kv.slot || null, tripName: kv.tripName || '', rev: kv.rev || 0, conflicts: kv.conflicts || [] })
+  if (kv) Object.assign(store, { members: kv.members || [], me: kv.me || null, slot: kv.slot || null, tripName: kv.tripName || '', rev: kv.rev || 0, conflicts: kv.conflicts || [], activity: kv.activity || [] })
   store.signedIn = !!code() && !!store.me
   store.ready = true
   store.sync.lastOk = kv?.lastOk || 0
@@ -101,15 +113,16 @@ export async function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow() })
   window.addEventListener('focus', () => syncNow())
   window.addEventListener('pageshow', () => syncNow())
+  try { navigator.storage?.persist?.() } catch {}
   touch()
   if (code()) { syncNow(); startPolling() }
 }
 function saveKv() {
-  return idbPut('kv', 'state', { members: store.members, me: store.me, slot: store.slot, tripName: store.tripName, rev: store.rev, conflicts: store.conflicts, lastOk: store.sync.lastOk })
+  return idbPut('kv', 'state', { members: store.members, me: store.me, slot: store.slot, tripName: store.tripName, rev: store.rev, conflicts: store.conflicts, lastOk: store.sync.lastOk, activity: store.activity })
 }
 function startPolling() {
   clearInterval(pollTimer)
-  pollTimer = setInterval(() => { if (!document.hidden && store.signedIn) syncNow() }, 6000)
+  pollTimer = setInterval(() => { if (!document.hidden && store.signedIn) syncNow() }, 10000)
 }
 
 /** First sign-in on a device: check the code and load the trip. */
@@ -122,7 +135,7 @@ export async function signIn(input) {
   }
   if (!r || !r.ok) return { ok: false, error: 'This code does not open the trip. Check it and try again.' }
   try { localStorage.setItem(CODE_KEY, c) } catch { return { ok: false, error: 'This browser blocks local storage (private mode?). The planner needs it to work offline.' } }
-  applyPull(r)
+  applyPull(r, true)
   store.signedIn = true
   store.sync = { ...store.sync, state: 'idle', error: '', lastOk: Date.now() }
   await saveKv()
@@ -135,7 +148,7 @@ export async function signOut() {
   try { localStorage.removeItem(CODE_KEY) } catch {}
   await Promise.all([idbClear('docs'), idbClear('outbox'), idbClear('kv')])
   store.docs.clear(); store.outbox.clear()
-  Object.assign(store, { signedIn: false, members: [], me: null, slot: null, tripName: '', rev: 0, conflicts: [], undoStack: [] })
+  Object.assign(store, { signedIn: false, members: [], me: null, slot: null, tripName: '', rev: 0, conflicts: [], undoStack: [], activity: [] })
   touch()
 }
 
@@ -200,7 +213,7 @@ let toastTimer = null
 export function showToast(text, opts = {}) {
   store.toast = { text, undo: !!opts.undo, kind: opts.kind || 'info', id: Date.now() }
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { store.toast = null; emit() }, opts.undo ? 10000 : 3500)
+  toastTimer = setTimeout(() => { store.toast = null; emit() }, opts.undo || opts.long ? 10000 : 3500)
   emit()
 }
 export function clearToast() { store.toast = null; clearTimeout(toastTimer); emit() }
@@ -260,8 +273,37 @@ export function resolveConflict(c, keepMine) {
   saveKv(); touch()
 }
 
-function applyPull(r) {
-  for (const d of r.docs || []) integrate(d)
+/** One line for the feed of what the other phone did. */
+function describe(d, before) {
+  const x = d.data || {}, b = before && !before.deleted ? before.data || {} : null
+  const title = x.title || x.name || x.text || (d.kind === 'day' ? 'day note' : d.kind === 'settings' ? 'margins' : d.kind === 'info' ? 'key information' : 'an item')
+  let verb = d.deleted ? 'removed' : !b ? 'added' : 'changed'
+  if (b && !d.deleted) {
+    if (d.kind === 'bag' && !!x.packed !== !!b.packed) verb = x.packed ? 'packed' : 'unpacked'
+    else if (d.kind === 'prep' && !!x.done !== !!b.done) verb = x.done ? 'ticked off' : 'reopened'
+    else if (d.kind === 'entry' && x.status !== b.status) verb = x.status === 'done' ? 'marked done' : x.status === 'skipped' ? 'skipped' : x.status === 'cancelled' ? 'cancelled' : 'reopened'
+    else if (d.kind === 'entry' && (x.date !== b.date || x.start !== b.start)) verb = 'moved'
+    else if (d.kind === 'entry' && (x.delay || 0) !== (b.delay || 0)) verb = x.delay ? `set +${x.delay} min delay on` : 'cleared the delay on'
+  }
+  if (d.kind === 'expense' && !b && !d.deleted) verb = `paid ${x.amount ?? ''} for`
+  if (d.kind === 'ping') verb = 'says'
+  if (d.kind === 'moment' && !b && !d.deleted) verb = 'noted'
+  return { id: d.id, kind: d.kind, by: d.by, at: d.at || new Date().toISOString(), verb, title: String(title).slice(0, 80) }
+}
+function applyPull(r, quiet = false) {
+  const first = quiet || store.rev === 0
+  const news = []
+  for (const d of r.docs || []) {
+    const before = store.docs.get(d.id)
+    if (!first && d.by && r.me && d.by !== r.me && d.kind !== 'profile' && (!before || (before.rev || 0) < d.rev) && !(d.deleted && !before)) news.push(describe(d, before))
+    integrate(d)
+  }
+  if (news.length) {
+    store.activity = news.reverse().concat(store.activity).slice(0, 60)
+    store.unseen = (store.unseen || 0) + news.length
+    const who = memberName(news[0].by, 'Your partner')
+    if (!(store.toast && store.toast.undo)) { const ping = news.find(n => n.kind === 'ping'); showToast(ping ? `${who}: “${ping.title}”` : news.length === 1 ? `${who} ${news[0].verb} “${news[0].title}”` : `${who} made ${news.length} changes`, { kind: 'partner', long: !!ping }) }
+  }
   store.members = r.members || store.members
   store.me = r.me || store.me
   store.slot = r.slot || store.slot
@@ -285,10 +327,11 @@ export async function syncNow() {
       const sent = new Map()
       const changes = ids.map(id => {
         const d = store.docs.get(id), o = store.outbox.get(id)
+        if (!d) { store.outbox.delete(id); idbDel('outbox', id); return null } // a note of a change whose document never reached storage
         sent.set(id, JSON.stringify([d.data, d.deleted]))
         return { id, kind: d.kind, data: d.data, deleted: d.deleted, base: o.base }
-      })
-      const r = await rpc('temp_trip_push', { p_code: c, p_changes: changes })
+      }).filter(Boolean)
+      const r = changes.length ? await rpc('temp_trip_push', { p_code: c, p_changes: changes }) : { ok: true, results: [] }
       if (!r || !r.ok) throw Object.assign(new Error(r?.error === 'no_access' ? 'This access code is no longer valid.' : 'The server refused the save.'), { denied: r?.error === 'no_access', refused: true })
       for (const res of r.results || []) {
         const d = store.docs.get(res.id), o = store.outbox.get(res.id)
@@ -337,3 +380,4 @@ export function saveStatus() {
   return { tone: 'ok', label: 'Saved', detail: '' }
 }
 export const isPending = id => store.outbox.has(id)
+export function seenActivity() { if (store.unseen) { store.unseen = 0; emit() } }
