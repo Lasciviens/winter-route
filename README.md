@@ -1,0 +1,85 @@
+# Winter Route
+
+A private, schedule-based trip planner for two people. A static site (no build
+step) that keeps its data in Supabase and on the device, so it also works in a
+tunnel or at sea.
+
+The map never asks for a device location. The marker is where the saved
+timetable says you should be, moved along a traced route.
+
+## What is and is not in this repository
+
+This repository is the application only. It contains **no itinerary, dates,
+bookings, links, notes or route lines**. Those live in three Supabase tables
+and are fetched after a personal access code is accepted. The publishable
+Supabase key in `docs/js/config.js` is public by design and opens nothing by
+itself.
+
+## How access works
+
+* `temp_trip`, `temp_trip_members`, `temp_trip_docs` have row level security on,
+  no policies, and no grants for the browser roles. The Data API cannot read or
+  write them.
+* The only doors are two functions, `temp_trip_pull` and `temp_trip_push`. Both
+  require a personal access code; only its SHA-256 hash is stored. Without a
+  valid code they answer `{"ok": false}`.
+* No Supabase Auth account or setting is involved.
+
+`sql/schema.sql` creates all of it and can be run more than once.
+
+### Changing an access code
+
+Pick a new code of at least 16 letters and digits and run, in the Supabase SQL
+editor (slot `a` or `b`):
+
+```sql
+update public.temp_trip_members
+   set code_hash = encode(sha256(convert_to(upper(regexp_replace('NEW-CODE-HERE', '[^A-Za-z0-9]', '', 'g')), 'UTF8')), 'hex')
+ where slot = 'a';
+```
+
+### Removing everything
+
+```sql
+drop function if exists public.temp_trip_push(text, jsonb);
+drop function if exists public.temp_trip_pull(text, bigint);
+drop function if exists public.temp_trip_member(text);
+drop table if exists public.temp_trip_docs, public.temp_trip_members, public.temp_trip;
+```
+
+## Saving and two phones
+
+Every change is written to the device first (IndexedDB) and queued. When there
+is a connection the queue is sent; a save based on an outdated copy is refused
+by the server and merged on the phone field by field. If both people changed
+the same field, the other phone's value is shown and yours is kept until you
+choose. Each phone asks the server for changes every few seconds while open.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev      # http://localhost:8787 with an in-process Postgres (PGlite) running sql/schema.sql
+npm test         # access rules, the save protocol, two simulated phones, the schedule engine
+```
+
+The local server stands in for the Supabase Data API and calls the functions as
+the `anon` role. Give it a setup file with a trip and two code hashes:
+`node tools/dev-server.mjs --setup your-setup.sql`.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `docs/` | The site as served by GitHub Pages |
+| `docs/js/engine.js` | Schedule engine: current activity, next commitment, margins, conflicts, scheduled position |
+| `docs/js/store.js` | Local-first store, outbox, merge, sync |
+| `docs/js/map.js` | MapLibre map, route layers, markers |
+| `sql/schema.sql` | Tables and the two access functions |
+| `tests/` | Tests (invented data only) |
+
+## Credits
+
+MapLibre GL JS, Preact and htm, Schibsted Grotesk (SIL OFL). Background maps
+© Kartverket and © OpenStreetMap contributors. Place search by Photon
+(OpenStreetMap data). Weather from MET Norway.

@@ -1,0 +1,157 @@
+// Shared interface pieces: icons, labels, the bottom-sheet dialog and small controls.
+import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js'
+export { html }
+
+const P = {
+  train: 'M7 3.5h10a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 15V6A2.5 2.5 0 0 1 7 3.5z M4.5 11h15 M8.5 14.3h.01 M15.5 14.3h.01 M8 17.5 6 21 M16 17.5l2 3.5',
+  bus: 'M6 4h12a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2z M4 11h16 M7.5 17v2.5 M16.5 17v2.5 M7.5 14h.01 M16.5 14h.01',
+  boat: 'M3 15h18l-2.2 4.5H5.2z M7 15V9.5h10V15 M10 9.5V6h4v3.5 M3 22c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1',
+  ship: 'M2.5 14.5h19l-2.5 5h-14z M5.5 14.5V11h13v3.5 M8 11V7.5h8V11 M11 7.5V4.5h2.5v3 M8.5 13h.01 M12 13h.01 M15.5 13h.01',
+  walk: 'M13 4.6a1.4 1.4 0 1 0 .01 0 M12.5 8.5 10 12l3 3v6 M10 12l-3.2 1 M12.6 8.6l3 3.2 3 .8 M10.6 15.5 8.5 21',
+  pin: 'M12 21s6.5-5.8 6.5-11A6.5 6.5 0 0 0 5.5 10C5.5 15.2 12 21 12 21z M12 12.3a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z',
+  stay: 'M3 19V7 M3 15h18v4 M21 15v-2.5A2.5 2.5 0 0 0 18.5 10H11v5 M6.8 12.6a1.4 1.4 0 1 0 .01 0',
+  meal: 'M7 3v18 M4.5 3v4.5a2.5 2.5 0 0 0 5 0V3 M17.5 21V3c-2.2 1.8-3.2 4.6-3.2 8h3.2',
+  cafe: 'M5 9.5h11V14a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z M16 10.5h1.2a2.4 2.4 0 0 1 0 4.8H16 M8.5 3.5v3 M12.5 3.5v3',
+  attraction: 'm12 3.8 2.5 5.1 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z',
+  shopping: 'M5.5 8.5h13l-1 12h-11z M9 8.5V6.5a3 3 0 0 1 6 0v2',
+  break: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M10 9v6 M14 9v6',
+  custom: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 8v4l2.5 2.5',
+  task: 'M5.5 4.5h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z m3 7.7 2.6 2.6 4.6-5.3',
+  bag: 'M6.5 10.5a5.5 5.5 0 0 1 11 0V19a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z M9.5 5.6V5a2.5 2.5 0 0 1 5 0v.6 M9.2 14h5.6v3.2H9.2z M4.5 12.5v4 M19.5 12.5v4',
+  plus: 'M12 5v14 M5 12h14',
+  check: 'm5 12.5 4.5 4.5L19 7.5',
+  x: 'M6 6l12 12 M18 6 6 18',
+  left: 'm14.5 5.5-6.5 6.5 6.5 6.5',
+  right: 'm9.5 5.5 6.5 6.5-6.5 6.5',
+  up: 'm5.5 14.5 6.5-6.5 6.5 6.5',
+  down: 'm5.5 9.5 6.5 6.5 6.5-6.5',
+  more: 'M5.5 12h.01 M12 12h.01 M18.5 12h.01',
+  map: 'm9 4.5-5.5 2v13l5.5-2 6 2 5.5-2v-13l-5.5 2z M9 4.5v13 M15 6.5v13',
+  today: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 7.5V12l3 2',
+  plan: 'M5 4.5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1z M4 9.5h16 M8.5 3v3 M15.5 3v3 M8 13.5h3 M8 17h6',
+  layers: 'm12 4 8.5 4.5L12 13 3.5 8.5z m-8.5 8.5 8.5 4.5 8.5-4.5 M3.5 16.5 12 21l8.5-4.5',
+  target: 'M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M12 2.5V6 M12 18v3.5 M2.5 12H6 M18 12h3.5 M12 12h.01',
+  play: 'M8 5.5v13l10.5-6.5z',
+  pause: 'M8.5 5.5v13 M15.5 5.5v13',
+  undo: 'M9 7 4.5 11.5 9 16 M5 11.5h9a5.5 5.5 0 0 1 0 11h-2',
+  grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1',
+  ticket: 'M4 8.5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1V11a1.8 1.8 0 0 0 0 3.5V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2.5A1.8 1.8 0 0 0 4 11z M14 7.5v10.5',
+  directions: 'm12 3 9 9-9 9-9-9z M9.5 14.5v-2.2a1.3 1.3 0 0 1 1.3-1.3h4.2 M13 9l2 2-2 2',
+  clock: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 7.5V12l3 2',
+  alert: 'M12 4 2.8 19.5h18.4z M12 10v4.5 M12 17h.01',
+  offline: 'M4 4l16 16 M8.5 16.5a5 5 0 0 1 7 0 M5.5 13.2a9 9 0 0 1 3.2-2 M18.5 13.2a9 9 0 0 0-4-2.3 M2.5 9.8a13.5 13.5 0 0 1 3.4-2.3 M21.5 9.8A13.5 13.5 0 0 0 10 6.2 M12 20h.01',
+  edit: 'm4.5 19.5 1-4L16 5l3 3L8.5 18.5z M14 7l3 3',
+  copy: 'M9 9h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z M5 15H4.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v.5',
+  trash: 'M4.5 7h15 M9.5 7V4.5h5V7 M6.5 7l1 13h9l1-13 M10 11v5 M14 11v5',
+  expand: 'M4.5 9.5v-5h5 M19.5 9.5v-5h-5 M4.5 14.5v5h5 M19.5 14.5v5h-5',
+  collapse: 'M9.5 4.5v5h-5 M14.5 4.5v5h5 M9.5 19.5v-5h-5 M14.5 19.5v-5h5',
+  anchor: 'M12 8a2.2 2.2 0 1 0 0-4.4A2.2 2.2 0 0 0 12 8z M12 8v12.5 M5 13a7 7 0 0 0 14 0 M8.5 11.5h7',
+  move: 'M5 12h14 m-4-4 4 4-4 4 M5 5v14',
+  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z m4.8-1.7 4.7 4.7',
+  settings: 'M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  info: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 11v5.5 M12 7.8h.01',
+  list: 'M9 6.5h11 M9 12h11 M9 17.5h11 M4.5 6.5h.01 M4.5 12h.01 M4.5 17.5h.01',
+  weather: 'M7 17.5a4 4 0 0 1 .6-8 5.5 5.5 0 0 1 10.6 1.6 3.3 3.3 0 0 1-.7 6.4z',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0',
+  duplicate: 'M8 8h11v11H8z M5 16V5h11',
+}
+export const iconPath = name => P[name] || P.custom
+export function Icon({ name, size = 20, fill = false, cls = '' }) {
+  return html`<svg class=${`ic ${cls}`} width=${size} height=${size} viewBox="0 0 24 24" fill=${fill ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${iconPath(name)} /></svg>`
+}
+/** Raw SVG markup for map markers (outside the virtual DOM). */
+export const iconSvg = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconPath(name)}"/></svg>`
+
+export const CATS = [
+  { id: 'attraction', label: 'Attraction', icon: 'attraction' },
+  { id: 'restaurant', label: 'Restaurant', icon: 'meal' },
+  { id: 'cafe', label: 'Café', icon: 'cafe' },
+  { id: 'meal', label: 'Meal', icon: 'meal' },
+  { id: 'walk', label: 'Walk', icon: 'walk' },
+  { id: 'shopping', label: 'Shopping', icon: 'shopping' },
+  { id: 'break', label: 'Break', icon: 'break' },
+  { id: 'custom', label: 'Other', icon: 'custom' },
+]
+export const MODES = [
+  { id: 'train', label: 'Train' }, { id: 'bus', label: 'Bus' }, { id: 'boat', label: 'Boat' }, { id: 'ship', label: 'Ship' }, { id: 'walk', label: 'Walk' },
+]
+export const MEALS = [{ id: 'breakfast', label: 'Breakfast' }, { id: 'lunch', label: 'Lunch' }, { id: 'dinner', label: 'Dinner' }, { id: 'coffee', label: 'Coffee break' }]
+export const FOOD_CATS = new Set(['restaurant', 'cafe', 'meal'])
+export function entryIcon(e) {
+  if (!e) return 'custom'
+  if (e.type === 'transport') return P[e.mode] ? e.mode : 'train'
+  if (e.type === 'stay') return 'stay'
+  if (e.type === 'task') return 'task'
+  return (CATS.find(c => c.id === e.cat) || CATS[CATS.length - 1]).icon
+}
+export const modeWord = m => ({ train: 'Train', bus: 'Bus', boat: 'Boat', ship: 'Ship', walk: 'Walk' }[m] || 'Journey')
+export const catLabel = e => (e.type === 'transport' ? modeWord(e.mode) : e.type === 'stay' ? 'Accommodation' : e.type === 'task' ? 'To do' : (CATS.find(c => c.id === e.cat)?.label || 'Other'))
+export function planLabel(e) {
+  if (e.status === 'cancelled') return { text: 'Cancelled', cls: 'bad' }
+  if (e.status === 'skipped') return { text: 'Skipped', cls: 'mute' }
+  if (e.status === 'done') return { text: 'Done', cls: 'ok' }
+  if (e.type === 'stay' || e.type === 'task') return null
+  if (e.plan === 'booked') return { text: 'Booked', cls: 'booked' }
+  if (!e.date && e.type !== 'transport') return { text: 'Idea', cls: 'idea' }
+  if (e.optional) return { text: 'Optional', cls: 'idea' }
+  return { text: 'Flexible', cls: 'flex' }
+}
+export const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null } catch { return null } }
+export const appleMaps = (p, walk = true) => `https://maps.apple.com/?daddr=${encodeURIComponent(p.lat + ',' + p.lon)}&dirflg=${walk ? 'w' : 'r'}`
+export const googleMaps = (p, walk = true) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.lat + ',' + p.lon)}&travelmode=${walk ? 'walking' : 'transit'}`
+
+/** A bottom sheet on phones, a side dialog on wide screens. */
+export function Sheet({ title, kicker, onClose, children, footer, tall = false, cls = '' }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    const prev = document.activeElement
+    ref.current?.focus()
+    return () => { document.removeEventListener('keydown', onKey); prev?.focus?.() }
+  }, [])
+  return html`
+    <div class="scrim" onClick=${e => { if (e.target === e.currentTarget) onClose() }}>
+      <section class=${`dialog ${tall ? 'tall' : ''} ${cls}`} role="dialog" aria-modal="true" aria-label=${title} tabindex="-1" ref=${ref}>
+        <header class="dialog-head">
+          <div>
+            ${kicker && html`<p class="kicker">${kicker}</p>`}
+            <h2>${title}</h2>
+          </div>
+          <button class="iconbtn" onClick=${onClose} aria-label="Close"><${Icon} name="x" /></button>
+        </header>
+        <div class="dialog-body">${children}</div>
+        ${footer && html`<footer class="dialog-foot">${footer}</footer>`}
+      </section>
+    </div>`
+}
+
+export function Chips({ options, value, onChange, cls = '' }) {
+  return html`<div class=${`chips ${cls}`} role="group">
+    ${options.map(o => html`<button type="button" key=${o.id} class=${`chip ${String(value) === String(o.id) ? 'on' : ''}`} aria-pressed=${String(value) === String(o.id)} onClick=${() => onChange(o.id)}>
+      ${o.icon && html`<${Icon} name=${o.icon} size=${16} />`}${o.label}</button>`)}
+  </div>`
+}
+
+export function Field({ label, hint, children }) {
+  return html`<label class="field"><span class="field-label">${label}</span>${children}${hint && html`<span class="field-hint">${hint}</span>`}</label>`
+}
+
+/** Two-tap confirmation without a dialog. */
+export function ConfirmButton({ label, confirm, onConfirm, cls = 'btn ghost danger', icon }) {
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(t) }, [armed])
+  return html`<button type="button" class=${`${cls} ${armed ? 'armed' : ''}`} onClick=${() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}>
+    ${icon && html`<${Icon} name=${icon} size=${18} />`}${armed ? confirm : label}</button>`
+}
+
+export function Progress({ pct, tone = 'accent', label }) {
+  const v = Math.round(Math.max(0, Math.min(1, pct || 0)) * 100)
+  return html`<div class=${`bar ${tone}`} role="progressbar" aria-valuenow=${v} aria-valuemin="0" aria-valuemax="100" aria-label=${label || 'Progress'}><i style=${`width:${v}%`}></i></div>`
+}
+
+export function useTick(ms) {
+  const [, set] = useState(0)
+  useEffect(() => { const t = setInterval(() => set(n => n + 1), ms); return () => clearInterval(t) }, [ms])
+}

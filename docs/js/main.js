@@ -1,0 +1,315 @@
+// App shell: clock, selected day, map stage, bottom panel and dialogs.
+// What is being looked at (date, preview time, map camera) is local to this
+// device and is never saved or sent to the other phone.
+import { html, render, useEffect, useMemo, useReducer, useRef, useState } from '../vendor/preact-htm.js'
+import * as S from './store.js'
+import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf } from './engine.js'
+import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
+import { bagCount } from './logic.js'
+import { MapController } from './map.js'
+import { Icon, Sheet, entryIcon, modeWord } from './ui.js'
+import { NowCard, Timeline, DirectionsBody } from './views-today.js'
+import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
+import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-bag.js'
+import { PlanView, MoreView, ShortlistBody, ConflictsBody, SignIn } from './views-plan.js'
+
+const WIDE = '(min-width: 960px)'
+const ceil5 = ms => Math.ceil(ms / 300000) * 300000
+const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
+const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
+
+function summarize(st, T) {
+  const n = st.now || {}
+  const e = n.entry
+  if (n.kind === 'journey') return { icon: entryIcon(e), text: `${e.line || modeWord(e.mode)} ${e.from?.name} → ${e.to?.name}`, sub: n.nextStop ? `next ${n.nextStop.name} ${timeOf(n.nextStop.arrMs)}` : '', right: `${Math.floor(n.pct * 100 + 1e-6)}%`, small: `${fmtDur(Math.round(n.remainingMs / 60000))} left` }
+  if (n.kind === 'transfer' || n.kind === 'departure') return { icon: entryIcon(e), text: `${timeOf(e.s)} ${e.line || modeWord(e.mode)} to ${e.to?.name}`, sub: n.board.place.name, right: fmtCountdown(e.s - T), small: n.kind === 'transfer' ? `of ${fmtDur(n.totalMin)} transfer` : 'to departure' }
+  if (n.kind === 'port') return { icon: 'anchor', text: `${n.stop.name} · ${n.shoreNow ? n.shoreNow.title : 'time ashore'}`, sub: `all aboard ${timeOf(n.allAboardMs)}`, right: fmtCountdown(n.allAboardMs - T), small: 'to all aboard' }
+  if (n.kind === 'visit') return { icon: entryIcon(e), text: e.title, sub: n.leave ? `leave by ${timeOf(n.leave.leaveByMs)}` : `until ${timeOf(e.e)}`, right: fmtDur(Math.round(n.leftMs / 60000)), small: 'left' }
+  if (n.kind === 'arrived') return { icon: entryIcon(e), text: `Arrived · ${n.place?.name}`, sub: n.nextItem ? `next ${n.nextItem.title}` : '', right: '100%', small: timeOf(e.e) }
+  if (n.kind === 'pretrip') return { icon: 'today', text: 'Before the trip', sub: `${e.line} ${fmtDate(e.date)} ${timeOf(e.s)}`, right: fmtCountdown(n.inMs), small: 'to departure' }
+  if (n.kind === 'posttrip') return { icon: 'check', text: 'Trip complete', sub: n.place?.name || '', right: '', small: '' }
+  if (n.kind === 'free') return { icon: 'today', text: 'Unplanned time', sub: n.nextItem ? `then ${n.nextItem.title} ${timeOf(n.nextItem.s)}` : '', right: n.nextItem && dateOf(n.nextItem.s) === st.date ? fmtDur(Math.floor(n.usableMin ?? n.freeMin)) : '', small: 'free' }
+  return { icon: 'today', text: 'No plan yet', sub: '', right: '', small: '' }
+}
+
+function useMedia(q) {
+  const [m, set] = useState(() => matchMedia(q).matches)
+  useEffect(() => { const mq = matchMedia(q); const f = () => set(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f) }, [q])
+  return m
+}
+
+function App() {
+  const [, force] = useReducer(n => n + 1, 0)
+  useEffect(() => S.subscribe(force), [])
+  const wide = useMedia(WIDE)
+
+  // ── the clock ──
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const t = setInterval(tick, 10000)
+    const vis = () => { if (!document.hidden) tick() }
+    document.addEventListener('visibilitychange', vis); window.addEventListener('pageshow', tick); window.addEventListener('focus', tick)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pageshow', tick); window.removeEventListener('focus', tick) }
+  }, [])
+  const today = dateOf(now)
+
+  // ── what this device is looking at (never saved) ──
+  const [view, setView] = useState({ follow: true, date: null, min: 0, playing: false })
+  const [tab, setTabRaw] = useState('today')
+  const [sheet, setSheet] = useState('half')
+  const [modal, setModal] = useState(null)
+  const [cam, setCam] = useState({ follow: true, mode: 'leg', nonce: 0 })
+  const [mapState, setMapState] = useState({ ok: true, tiles: true })
+  const [bearing, setBearing] = useState(0)
+  const [base, setBaseRaw] = useState(() => lsGet('wr.base', 'quiet'))
+  const [pick, setPick] = useState(null)
+  const [dates, setDates] = useState(false)
+  const [selected, setSelected] = useState(null)
+
+  const model = useMemo(() => buildModel(S.store.docs.values()), [S.store.version])
+  const date = view.follow ? today : view.date
+  const T = view.follow ? now : toMs(`${date}T${hm(view.min)}`)
+  const st = useMemo(() => stateAt(model, T), [model, T])
+  const plan = useMemo(() => dayPlan(model, date), [model, date])
+  const md = useMemo(() => mapData(model, date, T), [model, date, T])
+  const tripDates = useMemo(() => {
+    const a = model.trip.prep || model.trip.start || (model.tripStart ? dateOf(model.tripStart) : today)
+    const b = model.trip.end || (model.tripEnd ? dateOf(model.tripEnd) : a)
+    const out = []
+    for (let d = a; d <= b && out.length < 60; d = addDays(d, 1)) out.push(d)
+    return out
+  }, [model, today])
+  const bag = useMemo(() => bagCount(bagItems(date)), [S.store.version, date])
+
+  const defaultMin = d => {
+    const d0 = toMs(d), d1 = toMs(addDays(d, 1))
+    const starts = [...model.journeys, ...model.timed].filter(b => b.s >= d0 && b.s < d1 && !b.onboardOf).map(b => b.s)
+    if (!starts.length) return 9 * 60
+    return Math.max(0, Math.round((Math.min(...starts) - d0) / 60000) - 10)
+  }
+  const goDate = d => { setDates(false); if (d === today) return setView({ follow: true, date: null, min: 0, playing: false }); setView({ follow: false, date: d, min: defaultMin(d), playing: false }); setCam(c => ({ ...c, follow: true, mode: c.mode === 'trip' ? 'day' : c.mode, nonce: c.nonce + 1 })) }
+  const stepDate = n => goDate(addDays(date, n))
+  const backToNow = () => { setView({ follow: true, date: null, min: 0, playing: false }); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 })) }
+  const setMin = (min, keepPlaying = false) => setView(v => ({ follow: false, date: v.follow ? today : v.date, min: Math.max(0, Math.min(1439, Math.round(min))), playing: keepPlaying && v.playing }))
+  const curMin = view.follow ? minOfDay(timeOf(now)) : view.min
+  useEffect(() => {
+    if (!view.playing) return
+    const t = setInterval(() => setView(v => (v.min >= 1439 ? { ...v, playing: false } : { ...v, min: v.min + 1 })), 100)
+    return () => clearInterval(t)
+  }, [view.playing])
+  const togglePlay = () => setView(v => (v.playing ? { ...v, playing: false } : { follow: false, date: v.follow ? today : v.date, min: v.follow ? curMin : (v.min >= 1439 ? 0 : v.min), playing: true }))
+
+  // one-off deep link for demonstrations: #t=YYYY-MM-DDTHH:MM (local view only)
+  useEffect(() => {
+    const m = /[#&]t=(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(location.hash)
+    if (m && isTime(m[2])) setView({ follow: false, date: m[1], min: minOfDay(m[2]), playing: false })
+  }, [])
+
+  // ── map ──
+  const mapEl = useRef(null), ctl = useRef(null), sheetEl = useRef(null)
+  const openEntryRef = useRef(null)
+  useEffect(() => {
+    if (!S.store.signedIn || ctl.current || !mapEl.current) return
+    const c = new MapController(mapEl.current, {
+      onStatus: s => setMapState(m => ({ ...m, ...s, ready: (m.ready || 0) + 1 })),
+      onUserMove: () => setCam(x => (x.follow ? { ...x, follow: false } : x)),
+      onBearing: b => setBearing(Math.round(b)),
+      onEntry: id => openEntryRef.current?.(id),
+      onMe: () => S.showToast('Scheduled position from the timetable. Not a live location.'),
+      onPick: p => pickRef.current?.(p),
+    })
+    c.init(base)
+    ctl.current = c
+    return () => { c.destroy(); ctl.current = null }
+  }, [S.store.signedIn])
+  const sheetH = wide ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
+  useEffect(() => { ctl.current?.setPadding(wide ? { top: 84, bottom: 40, left: 40, right: 40 } : { top: 78, bottom: sheetH + 30, left: 28, right: 64 }) }, [wide, sheetH])
+  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected }) }, [md, st, selected, S.store.signedIn, mapState.ready])
+  useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
+  useEffect(() => {
+    const c = ctl.current
+    if (!c || !cam.follow) return
+    let f = null, key = ''
+    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.filter(p => !p.idea).map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), st.position ? [st.position.lon, st.position.lat] : null]
+    if (cam.mode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
+    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: 13.5 }; key = `day|${date}|${md.day.length}|${md.places.length}` }
+    else {
+      f = focusFor(model, st, date)
+      const n = st.now || {}
+      key = `leg|${date}|${n.kind}|${n.entry?.id || ''}|${n.fromStop?.name || ''}|${n.nextStop?.name || ''}|${n.shoreNow?.id || ''}`
+    }
+    if (!f || !f.bounds) { f = { bounds: boundsOf(dayPts()) || boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[a.coords.length - 1]])), maxZoom: 12 }; key += '|fallback' }
+    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false)
+  }, [cam.follow, cam.mode, cam.nonce, md, st, sheetH, wide, mapState.ready])
+  useEffect(() => { ctl.current?.setPickMode(!!pick) }, [pick])
+  const setBase = b => { setBaseRaw(b); lsSet('wr.base', b); ctl.current?.setBase(b) }
+
+  // ── actions shared with the views ──
+  const setTab = t => { setTabRaw(t); if (t === 'map') setSheet('peek'); else if (t === 'today' && sheet === 'peek') setSheet('half') }
+  const open = m => setModal(m)
+  const close = () => setModal(null)
+  const showOnMap = place => { setCam(c => ({ ...c, follow: false })); if (!wide) setTab('map'); ctl.current?.flyTo(place.lon, place.lat, 14.5) }
+  const openEntry = id => {
+    const e = model.byId.get(id)
+    setSelected(id)
+    setModal({ type: 'entry', id })
+    if (!e || !ctl.current) return
+    const p = e.type === 'transport' ? null : e.place
+    if (p && isFinite(p.lat) && p.lat !== null && p.lat !== undefined) { setCam(c => ({ ...c, follow: false })); ctl.current.flyTo(p.lon, p.lat, 14) }
+    else if (e.type === 'transport' && model.routes.get(e.route)?.line.len && wide) { setCam(c => ({ ...c, follow: false })); ctl.current.sig.frame = ''; ctl.current.frame(model.routes.get(e.route).line.bounds(), 13, 'entry:' + id, true) }
+  }
+  openEntryRef.current = openEntry
+  const pickRef = useRef(null)
+  pickRef.current = async p => {
+    const done = pick?.cb
+    let name = ''
+    if (navigator.onLine !== false) {
+      try {
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 1800)
+        const r = await fetch(`https://photon.komoot.io/reverse?lat=${p.lat.toFixed(5)}&lon=${p.lon.toFixed(5)}&lang=en`, { signal: ctrl.signal })
+        clearTimeout(t)
+        const f = (await r.json()).features?.[0]?.properties
+        if (f) name = f.name || [f.street, f.housenumber].filter(Boolean).join(' ') || ''
+      } catch {}
+    }
+    const place = { lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5), name: name || 'Pinned place' }
+    if (done) { setPick(null); done(place) }
+    else if (p.longPress) open({ type: 'edit', draft: { date, place, title: name || '', start: date === dateOf(T) ? timeOf(ceil5(T)) : '' } })
+  }
+  const pickOnMap = cb => { setModal(null); setPick({ cb }); if (!wide) setTab('map') }
+  const addNew = () => open({ type: 'edit', draft: { date, start: timeOf(ceil5(T)) } })
+
+  if (!S.store.ready) return html`<div class="boot">Opening…</div>`
+  if (!S.store.signedIn) return html`<${SignIn} />`
+
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1) }
+  const status = S.saveStatus()
+  const sum = summarize(st, T)
+  const isToday = date === today
+  const panelTab = tab === 'map' ? 'today' : tab
+  const peek = !wide && (tab === 'map' || sheet === 'peek')
+
+  // drag the panel between its three heights
+  const dragSheet = e => {
+    if (wide) return
+    const el = sheetEl.current, startY = e.clientY, startH = el.getBoundingClientRect().height
+    let moved = false
+    const move = ev => { const h = Math.max(120, Math.min(innerHeight - 70, startH + (startY - ev.clientY))); if (Math.abs(ev.clientY - startY) > 6) moved = true; el.style.height = `${h}px`; el.style.transition = 'none' }
+    const up = ev => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
+      const h = el.getBoundingClientRect().height; el.style.height = ''; el.style.transition = ''
+      if (!moved) { const next = peek ? 'half' : sheet === 'half' ? 'full' : 'half'; if (tab === 'map') setTabRaw('today'); return setSheet(next) }
+      const snaps = [['peek', 168], ['half', innerHeight * 0.46], ['full', innerHeight - 130]]
+      const best = snaps.sort((a, b) => Math.abs(a[1] - h) - Math.abs(b[1] - h))[0][0]
+      if (best === 'peek') { if (tab === 'today') setTabRaw('map'); setSheet('peek') } else { if (tab === 'map') setTabRaw('today'); setSheet(best) }
+    }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+  }
+
+  const timeBar = html`<div class=${`timebar ${view.follow ? 'live' : 'preview'}`}>
+    <button class="timebar-time" onClick=${() => open({ type: 'time' })} aria-label=${`Selected time ${hm(curMin)}. Tap to type a time.`}><b>${hm(curMin)}</b><span>${view.follow ? 'now' : 'preview'}</span></button>
+    <input class="slider" type="range" min="0" max="1439" step="1" value=${curMin} onInput=${e => setMin(+e.target.value)} aria-label="Preview a time of this day" style=${`--p:${(curMin / 1439) * 100}%`} />
+    <button class="iconbtn" onClick=${togglePlay} aria-label=${view.playing ? 'Pause the preview' : 'Play this day at speed'}><${Icon} name=${view.playing ? 'pause' : 'play'} fill=${!view.playing} size=${18} /></button>
+    ${!view.follow && html`<button class="btn small nowbtn" onClick=${backToNow} aria-label=${isToday ? 'Back to now' : 'Back to Today'}>${isToday ? 'Now' : 'Today'}</button>`}
+  </div>`
+
+  const modalView = (() => {
+    if (!modal) return null
+    const m = modal
+    if (m.type === 'entry') { const e = model.byId.get(m.id); return html`<${Sheet} title=${e ? e.title : 'Removed'} onClose=${() => { close(); setSelected(null) }} tall=${true}><${EntryDetail} app=${app} id=${m.id} onClose=${() => { close(); setSelected(null) }} /><//>` }
+    if (m.type === 'edit') return html`<${Sheet} key=${'edit' + (m.id || '') + JSON.stringify(m.draft?.place || '')} title=${m.id ? 'Edit' : 'Add to the plan'} onClose=${close} tall=${true}><${Editor} app=${app} id=${m.id} draft=${m.draft} onClose=${close} /><//>`
+    if (m.type === 'move') { const e = model.byId.get(m.id); return html`<${Sheet} title=${m.schedule && e?.s === null ? `Set a time` : 'Move to…'} kicker=${e?.title} onClose=${close}><${MoveBody} app=${app} id=${m.id} schedule=${m.schedule} target=${m.target} onClose=${close} /><//>` }
+    if (m.type === 'shore') return html`<${Sheet} title="All aboard" kicker=${m.stop} onClose=${close}><${ShoreBody} app=${app} id=${m.id} stopName=${m.stop} onClose=${close} /><//>`
+    if (m.type === 'directions') return html`<${Sheet} title="Directions" onClose=${close}><${DirectionsBody} place=${m.place} /><//>`
+    if (m.type === 'bagitem') return html`<${Sheet} title="Bag item" onClose=${close}><${BagItemBody} app=${app} id=${m.id} onClose=${close} /><//>`
+    if (m.type === 'copybag') return html`<${Sheet} title="Copy bag from another day" onClose=${close} tall=${true}><${CopyBagBody} app=${app} onClose=${close} /><//>`
+    if (m.type === 'prep') return html`<${Sheet} title="Preparation" kicker="Before we leave" onClose=${close} tall=${true}><${PrepBody} /><//>`
+    if (m.type === 'shortlist') return html`<${Sheet} title="Shortlist" kicker="Ideas without a date" onClose=${close} tall=${true}><${ShortlistBody} app=${app} onClose=${close} /><//>`
+    if (m.type === 'conflicts') return html`<${Sheet} title="Edits to settle" onClose=${close}><${ConflictsBody} onClose=${close} /><//>`
+    if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
+    return null
+  })()
+
+  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''}`}>
+    <div class="stage">
+      <div class="map" ref=${mapEl} aria-label="Map of the planned route"></div>
+      ${!mapState.ok && html`<div class="mapnote solid"><${Icon} name="map" size=${18} />${mapState.reason || 'The map is not available.'}</div>`}
+      ${mapState.ok && mapState.tiles === false && html`<div class="mapnote"><${Icon} name="offline" size=${16} />Background map not available right now. Routes, stops and the plan still work.</div>`}
+
+      <div class="topbar">
+        <div class="datebar">
+          <button class="iconbtn" aria-label="Previous day" onClick=${() => stepDate(-1)}><${Icon} name="left" /></button>
+          <button class="datechip" aria-expanded=${dates} onClick=${() => setDates(!dates)}><span>${weekday(date, true)}</span><b>${fmtDate(date)}</b>${isToday && html`<i>today</i>`}<${Icon} name=${dates ? 'up' : 'down'} size=${15} /></button>
+          <button class="iconbtn" aria-label="Next day" onClick=${() => stepDate(1)}><${Icon} name="right" /></button>
+        </div>
+        ${!isToday && html`<button class="btn small backtoday" onClick=${backToNow} aria-label="Back to Today"><span class="wideonly">Back to${' '}</span>Today</button>`}
+        <button class=${`savepill ${status.tone}`} onClick=${() => (S.store.conflicts.length ? open({ type: 'conflicts' }) : status.tone === 'bad' || status.tone === 'wait' ? S.syncNow() : setTab('more'))} title=${status.detail || status.label}>
+          <span class="dot"></span>${S.store.conflicts.length ? `${S.store.conflicts.length} to settle` : status.label}</button>
+      </div>
+      ${dates && html`<div class="datestrip" role="listbox" aria-label="Trip dates">
+        ${tripDates.map(d => html`<button key=${d} role="option" aria-selected=${d === date} class=${`daychip ${d === date ? 'on' : ''} ${d === today ? 'today' : ''}`} onClick=${() => goDate(d)}>
+          <span>${weekday(d, true)}</span><b>${fmtDate(d).slice(0, 5)}</b><small>${S.get(`day:${d}`)?.data.title || ''}</small></button>`)}
+      </div>`}
+
+      <div class="mapctl">
+        ${!cam.follow && html`<button class="mapbtn follow" onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} />Follow plan</button>`}
+        <div class="seg" role="group" aria-label="Map view">
+          ${[['leg', 'Now'], ['day', 'Day'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 }))}>${label}</button>`)}
+        </div>
+        ${bearing !== 0 && html`<button class="mapbtn round" aria-label="Rotate the map north up" onClick=${() => ctl.current?.resetNorth()}><span style=${`display:inline-block;transform:rotate(${-bearing}deg)`}><${Icon} name="up" size=${18} /></span></button>`}
+        ${!wide && html`<button class="mapbtn round" aria-label=${peek ? 'Show the day panel' : 'Full-screen map'} onClick=${() => setTab(peek ? 'today' : 'map')}><${Icon} name=${peek ? 'collapse' : 'expand'} size=${18} /></button>`}
+      </div>
+      ${st.position && html`<p class="poslabel" aria-live="off"><span class=${st.position.certain ? 'dot on' : 'dot'}></span>${st.position.certain ? 'Scheduled position' : 'Schedule only'} · ${st.position.label}</p>`}
+      ${pick && html`<div class="pickbar"><span><${Icon} name="pin" size=${18} />Tap the map where the place is</span><button class="btn small" onClick=${() => { const cb = pick.cb; setPick(null); cb(null) }}>Cancel</button></div>`}
+    </div>
+
+    <section class="panel" ref=${sheetEl} aria-label="Day panel">
+      ${!wide && panelTab === 'today' && html`<div class="grab" onPointerDown=${dragSheet} role="button" tabindex="0" aria-label="Resize the panel" onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab(peek ? 'today' : 'map') } }}><i></i></div>`}
+      ${panelTab === 'today' && timeBar}
+      ${panelTab === 'today' && peek && html`<button class="strip" onClick=${() => setTab('today')}>
+        <span class="strip-ic"><${Icon} name=${sum.icon} size=${20} /></span>
+        <span class="strip-main"><b>${sum.text}</b><small>${sum.sub}</small></span>
+        <span class="strip-right"><b>${sum.right}</b><small>${sum.small}</small></span></button>`}
+      <div class="panel-scroll" key=${panelTab}>
+        ${panelTab === 'today' && !peek && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
+          <div class="btnrow wrap pad"><button class="btn" onClick=${addNew}><${Icon} name="plus" size=${18} />Add</button>
+            <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button></div>`}
+        ${panelTab === 'plan' && html`<${PlanView} app=${app} />`}
+        ${panelTab === 'bag' && html`<${BagView} app=${app} />`}
+        ${panelTab === 'more' && html`<${MoreView} app=${app} />`}
+      </div>
+    </section>
+
+    ${(tab === 'today' || tab === 'map') && !pick && (wide || peek || sheet === 'half') && html`<button class="fab" onClick=${addNew} aria-label="Add to the plan"><${Icon} name="plus" size=${26} /></button>`}
+
+    <nav class="tabbar" aria-label="Sections">
+      ${[['today', 'Today', 'today'], ['map', 'Map', 'map'], ['plan', 'Plan', 'plan'], ['bag', 'Bag', 'bag'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
+        <button key=${id} class=${tab === id || (wide && id === 'today' && tab === 'map') ? 'on' : ''} aria-current=${tab === id ? 'page' : undefined} onClick=${() => setTab(id)}>
+          <span class="tab-ic"><${Icon} name=${icon} size=${22} />${id === 'bag' && bag.total > 0 && html`<i class=${bag.packed === bag.total ? 'full' : ''}>${bag.packed}/${bag.total}</i>`}${id === 'more' && S.store.conflicts.length > 0 && html`<i class="warn">!</i>`}</span>
+          <span>${label}</span></button>`)}
+    </nav>
+
+    ${modalView}
+    ${S.store.toast && html`<div class=${`toast ${S.store.toast.kind}`} role="status" key=${S.store.toast.id}>
+      <span>${S.store.toast.text}</span>
+      ${S.store.toast.undo && html`<button class="btn small" onClick=${() => S.undo()}><${Icon} name="undo" size=${16} />Undo</button>`}
+      <button class="iconbtn quiet small" aria-label="Dismiss" onClick=${() => S.clearToast()}><${Icon} name="x" size=${16} /></button></div>`}
+  </div>`
+}
+
+function TimeBody({ value, onSet, onNow, isToday }) {
+  const [v, setV] = useState(value)
+  return html`<form class="stack" onSubmit=${e => { e.preventDefault(); if (isTime(v)) onSet(v) }}>
+    <p>See where the plan puts us at any time of this day. This is only a preview on this phone: nothing in the plan changes and the other phone is not affected.</p>
+    <label class="field"><span class="field-label">Time (24-hour)</span><input type="time" value=${v} onInput=${e => setV(e.target.value)} autofocus /></label>
+    <div class="formfoot"><button type="button" class="btn ghost" onClick=${onNow}>${isToday ? 'Back to now' : 'Back to Today'}</button><button class="btn primary" disabled=${!isTime(v)}>Preview</button></div>
+  </form>`
+}
+
+S.init().then(() => render(html`<${App} />`, document.getElementById('app')))
+render(html`<div class="boot">Opening…</div>`, document.getElementById('app'))
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+}
