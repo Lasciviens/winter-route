@@ -228,7 +228,32 @@ export function Outlook({ app }) {
 }
 
 // ── from the window ─────────────────────────────────────────────────────────
-const sideWord = h => (h.side === 'left' ? 'on the left' : h.side === 'right' ? 'on the right' : h.side === 'ahead' ? 'ahead' : h.side === 'behind' ? 'behind us' : '')
+const sideWord = (h, ship) => (h.side === 'left' ? (ship ? 'port side (left)' : 'on the left') : h.side === 'right' ? (ship ? 'starboard side (right)' : 'on the right') : h.side === 'ahead' ? 'ahead' : h.side === 'behind' ? 'behind us' : '')
+const lightTag = h => (h.light === 'dark' ? html` <i class="side dark">in the dark</i>` : h.light === 'twilight' ? html` <i class="side dark">twilight</i>` : '')
+function SightItem({ h, T, ship, next }) {
+  return html`<li class=${`${h.ms <= T - 180000 ? 'passed' : ''} ${h.light} ${next ? 'next' : ''} ${h.sea ? 'sea' : ''}`}>
+    <span class="t">${timeOf(h.ms)}</span>
+    <span><b>${h.name}</b>${sideWord(h, ship) ? html` <i class=${`side ${h.side}`}>${sideWord(h, ship)}</i>` : ''}${h.sea ? html` <i class="side sea">open sea</i>` : ''}${lightTag(h)}
+      ${h.between && html`<br /><small class="where">${h.between}</small>`}<br /><small>${h.text}${h.note ? html` <em>${h.note}</em>` : ''}</small></span></li>`
+}
+/** In the timeline, under a journey: what passes the window, at the time it passes. */
+export function WindowList({ app, e, from, to }) {
+  const { model, T } = app
+  const list = highlights(model, e).filter(h => h.ms >= from && h.ms < to)
+  const cur = e.active && e.s <= T && T < e.eEst
+  const [open, setOpen] = useState(null)
+  if (!list.length) return null
+  const ship = e.mode === 'ship' || e.mode === 'boat'
+  const next = cur ? list.find(h => h.ms >= T - 180000) : null
+  const isOpen = open === null ? false : open
+  // While we are on it and the list is closed: what is passing now and the next two.
+  const shown = isOpen ? list : cur ? list.filter(h => h.ms >= T - 180000).slice(0, 3) : []
+  const lit = list.filter(h => h.light !== 'dark').length
+  return html`<div class="window">
+    <button class="row-more" aria-expanded=${isOpen} onClick=${() => setOpen(!isOpen)}><${Icon} name=${isOpen ? 'up' : 'eye'} size=${15} />${isOpen ? 'Fewer' : `${list.length} thing${list.length === 1 ? '' : 's'} to look for`}${!isOpen && lit < list.length ? html` <span class="mute">· ${lit} in daylight</span>` : ''}</button>
+    ${shown.length > 0 && html`<ol class="sights tl">${shown.map(h => html`<${SightItem} key=${h.name} h=${h} T=${T} ship=${ship} next=${next === h} />`)}</ol>`}
+  </div>`
+}
 function LightBar({ light }) {
   return html`<div class="lightbar" role="img" aria-label="Daylight during the journey">${light.segs.map((s, i) => html`<i key=${i} class=${s.light} style=${`flex:${Math.max(1, s.e - s.s)}`}></i>`)}</div>`
 }
@@ -253,9 +278,7 @@ export function Scenery({ app, e }) {
     <h3>From the window</h3>
     ${l && html`<${LightBar} light=${l} /><p>${lightSentence(e, l)}</p>`}
     ${Math.abs(left - right) >= 2 && html`<p class="mute">More of the views in daylight are on the <b>${left > right ? 'left' : 'right'}</b> side in the direction of travel (${Math.max(left, right)} of ${seen.length}).</p>`}
-    ${shown.length > 0 && html`<ol class="sights">${shown.map(h => html`<li key=${h.name} class=${`${h.ms <= T ? 'passed' : ''} ${h.light}`}>
-      <span class="t">${timeOf(h.ms)}</span>
-      <span><b>${h.name}</b>${sideWord(h) ? html` <i class=${`side ${h.side}`}>${sideWord(h)}</i>` : ''}${h.light === 'dark' ? html` <i class="side dark">in the dark</i>` : h.light === 'twilight' ? html` <i class="side dark">twilight</i>` : ''}<br /><small>${h.text}</small></span></li>`)}</ol>`}
+    ${shown.length > 0 && html`<ol class="sights">${shown.map(h => html`<${SightItem} key=${h.name} h=${h} T=${T} ship=${e.mode === 'ship' || e.mode === 'boat'} />`)}</ol>`}
     ${list.length > shown.length && html`<button class="disclose" onClick=${() => setAll(true)}><${Icon} name="down" size=${16} />${list.length - shown.length} more that we pass in the dark</button>`}
     ${list.length > 0 && html`<p class="field-hint">Times come from the timetable and the traced line, so they move with a delay. Positions are approximate.</p>`}
   </section>`
@@ -270,7 +293,7 @@ export function ComingUp({ app, e }) {
   const nextDay = l && nowLight === 'dark' ? l.segs.find(s => s.light !== 'dark' && s.s > T) : null
   if (!h && !nextDay) return null
   return html`<div class="comingup">
-    ${h && html`<p class="now-line"><${Icon} name="eye" size=${16} /> ${h.ms <= T ? 'Passing now' : html`In <b>${fmtCountdown(h.ms - T)}</b>`}: <b>${h.name}</b>${sideWord(h) ? ` ${sideWord(h)}` : ''}${h.light === 'dark' ? html` <span class="mute">(in the dark)</span>` : ''} <span class="mute">· ${h.text}</span></p>`}
+    ${h && html`<p class="now-line"><${Icon} name="eye" size=${16} /> ${h.ms <= T ? 'Passing now' : html`In <b>${fmtCountdown(h.ms - T)}</b>`}: <b>${h.name}</b>${sideWord(h, e.mode === 'ship' || e.mode === 'boat') ? ` ${sideWord(h, e.mode === 'ship' || e.mode === 'boat')}` : ''}${h.light === 'dark' ? html` <span class="mute">(in the dark)</span>` : ''} <span class="mute">· ${h.between ? `${h.between} · ` : ''}${h.text}</span></p>`}
     ${nextDay && html`<p class="now-line mute"><${Icon} name="sun" size=${15} /> First light outside in ${fmtCountdown(nextDay.s - T)}, around ${nearStop(e, nextDay.s)}.</p>`}
   </div>`
 }

@@ -5,7 +5,7 @@ import { Icon, Progress, entryIcon, modeWord, planLabel, safeUrl, appleMaps, goo
 import { timeOf, fmtDur, fmtCountdown, fmtDate, weekday, dateOf } from './time.js'
 import { timelineItems, shoreInfo, hasCoords } from './engine.js'
 import * as S from './store.js'
-import { Safe, Outlook, ComingUp } from './views-extra.js'
+import { Safe, Outlook, ComingUp, WindowList } from './views-extra.js'
 import { TomorrowCard, Journal } from './views-road.js'
 
 const mins = ms => Math.max(0, Math.round(ms / 60000))
@@ -243,6 +243,7 @@ function JourneyRow({ app, row, issues }) {
       ${shoreStops.map(s => { const sh = shoreInfo(model, e, s); return html`<button key=${s.name} class="shore" onClick=${() => app.open({ type: 'shore', id: e.id, stop: s.name })}>
         <${Icon} name="anchor" size=${16} /><span><b>${s.name}</b> ${timeOf(s.arrMs)}–${timeOf(s.depMs)} · ${fmtDur((s.depMs - s.arrMs) / 60000)} in port</span>
         <span class="shore-ab">All aboard <b>${timeOf(sh.allAboardMs)}</b>${sh.confirmed ? '' : ' (our estimate)'} · spare ${fmtDur(sh.bufferMin)}</span></button>` })}
+      <${Safe}><${WindowList} app=${app} e=${e} from=${row.s} to=${row.e + 1} /><//>
       ${calls.length > 0 && html`<button class="row-more" aria-expanded=${open} onClick=${() => setOpen(!open)}><${Icon} name=${open ? 'up' : 'down'} size=${15} />${calls.length} ${calls.some(s => s.timing) ? 'timing point' : calls.some(s => s.port) ? 'port call' : 'stop'}${calls.length === 1 ? '' : 's'}</button>`}
       ${open && html`<ol class="stops">${calls.map(s => html`<li key=${s.name + s.arrMs} class=${s.arrMs <= T ? 'passed' : ''}>
         <span class="t">${timeOf(s.arrMs)}${s.depMs > s.arrMs ? `–${timeOf(s.depMs)}` : ''}</span><span>${s.name}${s.quay ? html` <i>${s.quay}</i>` : ''}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}</span></li>`)}</ol>`}

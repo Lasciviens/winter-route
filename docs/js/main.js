@@ -7,6 +7,7 @@ import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom } f
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
 import { bagCount } from './logic.js'
 import { MapController } from './map.js'
+import { highlights } from './scenic.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
@@ -157,6 +158,7 @@ function App() {
       onUserMove: () => setCam(x => (x.follow ? { ...x, follow: false } : x)),
       onBearing: b => setBearing(Math.round(b)),
       onEntry: id => openEntryRef.current?.(id),
+      onSight: p => S.showToast(`${p.when} · ${p.name}. ${p.text}`, { long: true }),
       onMe: () => S.showToast('Scheduled position from the timetable. Not a live location.'),
       onPick: p => pickRef.current?.(p),
     })
@@ -166,7 +168,20 @@ function App() {
   }, [S.store.signedIn])
   const sheetH = wide ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
   useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: sheetH + 66, left: 46, right: 74 }) }, [wide, sheetH])
-  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected }) }, [md, st, selected, S.store.signedIn, mapState.ready])
+  // What can be seen from the window on the selected day's journeys, as dots beside the line.
+  const sights = useMemo(() => {
+    const d0 = toMs(date), d1 = toMs(addDays(date, 1))
+    const out = []
+    try {
+      for (const j of model.journeys) {
+        if (j.s >= d1 || j.e <= d0) continue
+        for (const h of highlights(model, j)) if (h.ms >= d0 && h.ms < d1) out.push({ name: h.name, text: h.text, lon: h.lon, lat: h.lat, ms: h.ms, when: timeOf(h.ms), sea: h.sea })
+      }
+    } catch {}
+    return out
+  }, [model, date])
+  const sightsNow = useMemo(() => { const nx = sights.find(x => x.ms >= T - 180000 && x.ms <= T + 45 * 60000); return sights.map(x => ({ ...x, passed: x.ms < T - 180000, next: x === nx })) }, [sights, Math.floor(T / 60000)])
+  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow }) }, [md, st, selected, sightsNow, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
   useEffect(() => {
     const c = ctl.current
