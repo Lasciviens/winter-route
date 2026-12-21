@@ -90,6 +90,10 @@ export class MapController {
     map.on('rotate', () => this.h.onBearing?.(map.getBearing()))
     map.on('click', e => {
       if (this.pickMode) return this.h.onPick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng })
+      if (map.getLayer('wr-sights')) {
+        const sg = map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['wr-sights'] })[0]
+        if (sg) return this.h.onSight?.(sg.properties)
+      }
       const hit = ['wr-stops', 'wr-day-current', 'wr-day-upcoming', 'wr-day-covered', 'wr-day-walk', 'wr-all'].filter(id => map.getLayer(id))
       const f = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: hit })[0]
       if (f && f.properties.entryId) this.h.onEntry?.(f.properties.entryId)
@@ -123,7 +127,7 @@ export class MapController {
     const map = this.map
     if (map.getSource('wr-all')) return
     if (!map.hasImage('wr-arrow')) map.addImage('wr-arrow', arrowImage(), { pixelRatio: 2 })
-    for (const id of ['wr-all', 'wr-day', 'wr-stops']) map.addSource(id, { type: 'geojson', data: fc([]) })
+    for (const id of ['wr-all', 'wr-day', 'wr-stops', 'wr-sights']) map.addSource(id, { type: 'geojson', data: fc([]) })
     const round = { 'line-cap': 'round', 'line-join': 'round' }
     const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 4, a, 12, b]
     const off = ['interpolate', ['linear'], ['zoom'], 8, 0, 11, 3, 15, 5]
@@ -142,6 +146,12 @@ export class MapController {
     map.addLayer({ id: 'wr-day-walk-casing', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': C.paper, 'line-width': w(5, 8) } })
     map.addLayer({ id: 'wr-day-walk', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': M.walk, 'line-width': w(3, 5), 'line-dasharray': [0.3, 1.7], 'line-opacity': ['match', ['get', 'state'], 'covered', 0.5, 1] } })
     map.addLayer({ id: 'wr-arrows', type: 'symbol', source: 'wr-day', filter: notWalk, layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 5, 80, 12, 150], 'icon-image': 'wr-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 12, 0.82], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' }, paint: { 'icon-opacity': ['match', ['get', 'state'], 'covered', 0.5, 1] } })
+    // things to look for from the window: small diamonds beside the line, from a regional zoom inwards
+    map.addLayer({ id: 'wr-sights', type: 'circle', source: 'wr-sights', minzoom: 7.5, paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 7.5, 3.2, 11, 6.5],
+      'circle-color': ['case', ['get', 'next'], C.now, ['get', 'passed'], '#c9d2da', '#ffffff'],
+      'circle-stroke-color': ['case', ['get', 'sea'], '#b06a00', '#c2255c'], 'circle-stroke-width': 2.4,
+    } })
     map.addLayer({ id: 'wr-stops', type: 'circle', source: 'wr-stops', paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'role'], 'end', 0, 'port', 3.4, 1.8], 11, ['match', ['get', 'role'], 'end', 6.5, 'port', 6, 'timing', 4.5, 4.8]],
       'circle-color': ['case', ['get', 'passed'], C.ink, C.paper],
@@ -180,6 +190,12 @@ export class MapController {
       this.sig.stops = stopSig
       map.getSource('wr-stops').setData(fc(md.stops.map(s => ({ type: 'Feature', properties: { entryId: s.entryId, role: s.role, passed: s.passed, name: s.name }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } }))))
       this._labels(md, st)
+    }
+    const sights = d.sights || []
+    const sightSig = sights.map(x => x.name + (x.passed ? 1 : 0) + (x.next ? 'n' : '')).join('|')
+    if (sightSig !== this.sig.sights && map.getSource('wr-sights')) {
+      this.sig.sights = sightSig
+      map.getSource('wr-sights').setData(fc(sights.map(x => ({ type: 'Feature', properties: { name: x.name, text: x.text, when: x.when, passed: x.passed, next: x.next, sea: x.sea }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } }))))
     }
     this._hubs(md)
     this._legs(md)

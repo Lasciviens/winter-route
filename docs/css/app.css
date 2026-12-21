@@ -728,3 +728,12 @@ input.timein.partial { border-color: var(--warn); }
 [data-theme='dark'] .signin { background: linear-gradient(170deg, var(--paper) 55%, var(--paper-2)); }
 [data-theme='dark'] .maplibregl-ctrl-attrib { background: oklch(25% 0.024 250 / 0.85); color: var(--ink-2); }
 [data-theme='dark'] .maplibregl-ctrl-attrib a { color: var(--ink-2); }
+
+/* ── what passes the window, in the timeline ── */
+.window { display: grid; gap: 6px; }
+.sights.tl { padding: 8px 10px; border-radius: 12px; background: var(--paper-2); font-size: 0.9rem; }
+.sights li.next { box-shadow: inset 3px 0 0 var(--now); padding-left: 8px; margin-left: -8px; }
+.sights li.next .t { color: var(--signal-deep); }
+.sights .where { color: var(--mute); font-weight: 600; }
+.sights em { font-style: normal; color: var(--mute); }
+.side.sea { background: var(--warn-wash); color: var(--warn); }

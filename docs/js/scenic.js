@@ -62,6 +62,15 @@ export function timeAtF(j, f) {
   return j.s
 }
 
+const short = n => String(n || '').replace(/\s+(stasjon|S)$/i, '')
+/** Which two timetable stops a point of the line lies between: 'A – B', or 'at A' at a stop. */
+export function betweenStops(j, f) {
+  const s = j.stops
+  for (let i = 0; i < s.length; i++) if (Math.abs(s[i].f - f) < 0.0015) return `at ${short(s[i].name)}`
+  for (let i = 0; i < s.length - 1; i++) if (f >= s[i].f && f <= s[i + 1].f) return `${short(s[i].name)} – ${short(s[i + 1].name)}`
+  return ''
+}
+
 const hlCache = new WeakMap()
 /** Landmarks along one journey, in the order they are passed. */
 export function highlights(model, j) {
@@ -87,7 +96,7 @@ export function highlights(model, j) {
         side = Math.abs(diff) < 25 ? 'ahead' : Math.abs(diff) > 155 ? 'behind' : diff > 0 ? 'right' : 'left'
       }
       const ms = timeAtF(j, f)
-      out.push({ name: p.n, text: p.t, side, sea: !!p.sea, f, ms, km, lat: p.lat, lon: p.lon, light: lightOf(sunAlt(ms, at.lat, at.lon)) })
+      out.push({ name: p.n, text: p.t, note: p.w || '', side, on: !!p.on, sea: !!p.sea, f, ms, km, lat: p.lat, lon: p.lon, between: betweenStops(j, f), light: lightOf(sunAlt(ms, at.lat, at.lon)) })
     }
     out.sort((a, b) => a.ms - b.ms)
   }
