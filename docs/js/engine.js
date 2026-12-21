@@ -478,7 +478,7 @@ export function dayPlan(model, date) {
   const rows = [], untimed = [], stays = [], tasks = [], issues = new Map()
   for (const e of model.entries) {
     if (e.type === 'transport') {
-      if (e.s === null) { if (e.date === date || dateOf(toMs(e.dep || date)) === date) untimed.push(e); continue }
+      if (e.s === null) { const dm = toMs(e.dep || date); if (e.date === date || (isFinite(dm) && dateOf(dm) === date)) untimed.push(e); continue }
       if (e.s < d1 && e.e > d0) {
         const calls = e.stops.map((s, i) => ({ stop: s, i })).filter(({ stop, i }) => i > 0 && i < e.stops.length - 1 && stop.arrMs < d1 && stop.depMs >= d0)
         rows.push({ kind: 'journey', entry: e, s: Math.max(e.s, d0), e: Math.min(e.e, d1), startsToday: e.s >= d0, endsToday: e.e <= d1, calls })

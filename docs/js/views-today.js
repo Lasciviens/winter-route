@@ -6,6 +6,7 @@ import { timeOf, fmtDur, fmtCountdown, fmtDate, weekday, dateOf } from './time.j
 import { timelineItems, shoreInfo, hasCoords } from './engine.js'
 import * as S from './store.js'
 import { Safe, Outlook, ComingUp } from './views-extra.js'
+import { TomorrowCard, Journal } from './views-road.js'
 
 const mins = ms => Math.max(0, Math.round(ms / 60000))
 const lineName = e => [modeWord(e.mode), e.line && e.line !== modeWord(e.mode) ? e.line : ''].filter(Boolean).join(' ')
@@ -14,7 +15,8 @@ const lineName = e => [modeWord(e.mode), e.line && e.line !== modeWord(e.mode) ?
 const WX = { clearsky: 'Clear', fair: 'Fair', partlycloudy: 'Partly cloudy', cloudy: 'Cloudy', fog: 'Fog', lightrain: 'Light rain', rain: 'Rain', heavyrain: 'Heavy rain', lightsnow: 'Light snow', snow: 'Snow', heavysnow: 'Heavy snow', sleet: 'Sleet', lightsleet: 'Light sleet', heavysleet: 'Heavy sleet', rainshowers: 'Rain showers', lightrainshowers: 'Light rain showers', heavyrainshowers: 'Heavy rain showers', snowshowers: 'Snow showers', lightsnowshowers: 'Light snow showers', heavysnowshowers: 'Heavy snow showers', sleetshowers: 'Sleet showers', lightsleetshowers: 'Light sleet showers' }
 const wxCache = new Map()
 function Weather({ lat, lon, at, name }) {
-  const key = lat === null || lat === undefined ? '' : `${lat.toFixed(2)},${lon.toFixed(2)}`
+  // One forecast per ~10 km square: a moving train must not ask for a new one every kilometre.
+  const key = lat === null || lat === undefined ? '' : `${lat.toFixed(1)},${lon.toFixed(1)}`
   const [data, setData] = useState(() => wxCache.get(key) || null)
   useEffect(() => {
     if (!key) return
@@ -30,7 +32,11 @@ function Weather({ lat, lon, at, name }) {
       .then(j => {
         const out = { fetched: Date.now(), series: (j.properties?.timeseries || []).slice(0, 220).map(t => ({ t: Date.parse(t.time), temp: t.data?.instant?.details?.air_temperature, wind: t.data?.instant?.details?.wind_speed, sym: (t.data?.next_1_hours || t.data?.next_6_hours)?.summary?.symbol_code || '' })) }
         wxCache.set(key, out)
-        try { localStorage.setItem('wr.wx.' + key, JSON.stringify(out)) } catch {}
+        try {
+          const mine = Object.keys(localStorage).filter(k => k.startsWith('wr.wx.')).map(k => { try { return [k, JSON.parse(localStorage.getItem(k)).fetched || 0] } catch { return [k, 0] } }).sort((a, b) => b[1] - a[1])
+          for (const [k] of mine.slice(11)) localStorage.removeItem(k)
+          localStorage.setItem('wr.wx.' + key, JSON.stringify(out))
+        } catch {}
         if (live) setData(out)
       }).catch(() => {})
     return () => { live = false }
@@ -201,7 +207,8 @@ export function NowCard({ app }) {
     ${trip && trip.phase === 'during' && html`<div class="tripline" title="From the first departure to the final arrival">
       <span>Whole trip <b>${Math.round(trip.pct * 100)}%</b></span><${Progress} pct=${trip.pct} tone="thin" label="Whole trip elapsed" /><span>${fmtCountdown(trip.remainingMs)} until we are back</span></div>`}
     ${pos && html`<${Weather} lat=${pos.lat} lon=${pos.lon} at=${T} name=${''} />`}
-  </section>`
+  </section>
+  <${Safe}><${TomorrowCard} app=${app} /><//>`
 }
 
 // ── timeline ────────────────────────────────────────────────────────────────
@@ -330,6 +337,7 @@ export function Timeline({ app, plan }) {
     </section>`}
     ${items.length === 0 && plan.untimed.length === 0 && plan.tasks.length === 0 && html`<p class="empty">Nothing is planned for ${fmtDate(app.date)}. Use + to add a visit, a meal or a journey, or pick an idea from the shortlist.</p>`}
     <${Tasks} app=${app} plan=${plan} />
+    <${Safe}><${Journal} app=${app} /><//>
   </div>`
 }
 

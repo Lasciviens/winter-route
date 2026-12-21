@@ -55,6 +55,14 @@ by the server and merged on the phone field by field. If both people changed
 the same field, the other phone's value is shown and yours is kept until you
 choose. Each phone asks the server for changes every few seconds while open.
 
+## Releasing
+
+`docs/sw.js` stores each release whole on the phone and serves it from there,
+so a start without a signal is instant and files of two releases never mix.
+**Change `VERSION` in `docs/sw.js` on every release**, and list any new file in
+`FILES` (a test checks the list). Phones fetch a new release in the background
+and use it from the next start.
+
 ## Run it locally
 
 ```bash
@@ -77,6 +85,8 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 | `docs/js/map.js` | MapLibre map, route layers, markers |
 | `docs/js/sun.js`, `docs/js/scenic.js` | Daylight (computed on the phone) and landmarks along a traced line, timed from the timetable |
 | `docs/js/wx.js`, `docs/js/live.js` | Optional outside data: forecast, warnings, waves, aurora index, live running information |
+| `docs/js/views-road.js`, `docs/js/offline.js` | Change feed, safety card, card for tomorrow, day notes; saving map tiles for the route, backup file |
+| `docs/sw.js` | Offline worker: one stored release, kept map tiles |
 | `docs/js/views-extra.js` | Day outlook, bookings and search, shared costs, calendar export |
 | `sql/schema.sql` | Tables and the two access functions |
 | `tests/` | Tests (invented data only) |
