@@ -125,7 +125,8 @@ function App() {
     if (t === null) return S.showToast('That was the last step of the plan.')
     const d = dateOf(t)
     setView({ follow: false, date: d, min: minOfDay(timeOf(t)), playing: false })
-    if (d !== date) setCam(c => ({ follow: true, mode: 'day', nonce: c.nonce + 1 }))
+    // The map goes with the step: follow the plan again and bring the new position to the middle.
+    setCam(c => ({ ...c, follow: true, mode: d !== date ? 'day' : c.mode, nonce: c.nonce + 1, step: (c.step || 0) + 1 }))
   }
   const togglePlay = () => setView(v => (v.playing ? { ...v, playing: false } : { follow: false, date: v.follow ? today : v.date, min: v.follow ? curMin : (v.min >= 1439 ? 0 : v.min), playing: true }))
 
@@ -181,8 +182,17 @@ function App() {
       key = `leg|${date}|${n.kind}|${n.entry?.id || ''}|${n.fromStop?.name || ''}|${n.nextStop?.name || ''}|${n.shoreNow?.id || ''}`
     }
     if (!f || !f.bounds) { f = { bounds: boundsOf(dayPts()) || boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[a.coords.length - 1]])), maxZoom: 12 }; key += '|fallback' }
-    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, cam.mode === 'leg')
+    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, cam.mode !== 'trip')
   }, [cam.follow, cam.mode, cam.nonce, md, st, sheetH, wide, mapState.ready])
+  // After "Next" (and a typed time): glide to where the plan puts us at that moment.
+  // Close in for a stop or a place, wider while a journey is under way.
+  useEffect(() => {
+    const p = st.position
+    if (!cam.step || !ctl.current || !p || !isFinite(p.lat)) return
+    const n = st.now || {}
+    const still = n.kind !== 'journey' || !!n.atStop
+    ctl.current.centerOn(p.lon, p.lat, still ? 12.5 : 9.5)
+  }, [cam.step, mapState.ready])
   useEffect(() => { ctl.current?.setPickMode(!!pick) }, [pick])
   const setBase = b => { setBaseRaw(b); lsSet('wr.base2', b); ctl.current?.setBase(b) }
 
@@ -198,7 +208,7 @@ function App() {
     if (!e || !ctl.current) return
     const p = e.type === 'transport' ? null : e.place
     if (p && isFinite(p.lat) && p.lat !== null && p.lat !== undefined) { setCam(c => ({ ...c, follow: false })); ctl.current.flyTo(p.lon, p.lat, 14) }
-    else if (e.type === 'transport' && model.routes.get(e.route)?.line.len && wide) { setCam(c => ({ ...c, follow: false })); ctl.current.sig.frame = ''; ctl.current.frame(model.routes.get(e.route).line.bounds(), 13, 'entry:' + id, true) }
+    else if (e.type === 'transport' && model.routes.get(e.route)?.line.len) { setCam(c => ({ ...c, follow: false })); ctl.current.sig.frame = ''; ctl.current.frame(model.routes.get(e.route).line.bounds(), 13, 'entry:' + id, true) }
   }
   openEntryRef.current = openEntry
   const pickRef = useRef(null)
@@ -273,7 +283,7 @@ function App() {
     if (m.type === 'activity') return html`<${Sheet} title="From the other phone" kicker="Recent changes" onClose=${close} tall=${true}><${ActivityBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'safety') return html`<${Sheet} title="If something goes wrong" kicker="Emergency and key information" onClose=${close} tall=${true}><${SafetyBody} app=${app} /><//>`
     if (m.type === 'offline') return html`<${Sheet} title="Ready for no signal" kicker="Tunnels and open sea" onClose=${close} tall=${true}><${OfflineBody} app=${app} /><//>`
-    if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
+    if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1, step: (c.step || 0) + 1 })); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
     return null
   })()
 

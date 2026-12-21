@@ -334,6 +334,12 @@ export class MapController {
       this.map.easeTo({ center: this.me.getLngLat(), padding: this.pad, duration: 400, essential: true })
     }
   }
+  /** Bring a point to the middle of the clear area without changing what is being framed. Never zooms out. */
+  centerOn(lon, lat, minZoom = 10) {
+    if (!this.ok || !this.loaded) return
+    this.userMoved = false
+    this.map.easeTo({ center: [lon, lat], zoom: Math.max(this.map.getZoom(), minZoom), padding: this.pad, duration: 650, essential: true })
+  }
   /** Glide to a place, like tapping a city in a travel app. */
   flyTo(lon, lat, zoom = 14.5) {
     if (!this.ok) return
