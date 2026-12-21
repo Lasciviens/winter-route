@@ -1,6 +1,6 @@
 // Details, add/edit, move and shore-leave sheets for plan entries.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact-htm.js'
-import { Icon, Chips, Field, ConfirmButton, CATS, MODES, MEALS, FOOD_CATS, entryIcon, catLabel, planLabel, modeWord, safeUrl } from './ui.js'
+import { Icon, Chips, Field, ConfirmButton, TimeInput, CATS, MODES, MEALS, FOOD_CATS, entryIcon, catLabel, planLabel, modeWord, safeUrl } from './ui.js'
 import { timeOf, fmtDur, fmtDate, weekday, dateOf, isTime, isDate, toMs, localOf, clock, dayPart, addDays } from './time.js'
 import { checkFit, suggestStart, shoreInfo, issuesFor, hasCoords } from './engine.js'
 import { planMove, DURATIONS, addMinutes } from './logic.js'
@@ -183,8 +183,8 @@ export function Editor({ app, id, draft, onClose }) {
       <div class="grid2">
         <${Field} label="From"><input value=${f.fromName} onInput=${e => set({ fromName: e.target.value })} /><//>
         <${Field} label="To"><input value=${f.toName} onInput=${e => set({ toName: e.target.value })} /><//>
-        <${Field} label="Departure"><div class="dt"><${DateSelect} app=${app} value=${f.depDate} onChange=${v => set({ depDate: v, arrDate: f.arrDate < v ? v : f.arrDate })} /><input type="time" value=${f.depTime} onInput=${e => set({ depTime: e.target.value })} aria-label="Departure time" /></div><//>
-        <${Field} label="Arrival"><div class="dt"><${DateSelect} app=${app} value=${f.arrDate} onChange=${v => set({ arrDate: v })} /><input type="time" value=${f.arrTime} onInput=${e => set({ arrTime: e.target.value })} aria-label="Arrival time" /></div><//>
+        <${Field} label="Departure"><div class="dt"><${DateSelect} app=${app} value=${f.depDate} onChange=${v => set({ depDate: v, arrDate: f.arrDate < v ? v : f.arrDate })} /><${TimeInput} value=${f.depTime} onChange=${v => set({ depTime: v })} label="Departure time (24-hour, HH:MM)" /></div><//>
+        <${Field} label="Arrival"><div class="dt"><${DateSelect} app=${app} value=${f.arrDate} onChange=${v => set({ arrDate: v })} /><${TimeInput} value=${f.arrTime} onChange=${v => set({ arrTime: v })} label="Arrival time (24-hour, HH:MM)" /></div><//>
         <${Field} label="Line or ship"><input value=${f.line} onInput=${e => set({ line: e.target.value })} placeholder="Line number or ship name" /><//>
       </div>
       ${existing?.data.stops && html`<p class="field-hint">Changing the departure moves the intermediate timetable references by the same amount. The traced route stays as it is.</p>`}`}
@@ -202,7 +202,7 @@ export function Editor({ app, id, draft, onClose }) {
         <${Chips} cls="wrap" options=${[{ id: 'time', label: 'At a time' }, { id: 'day', label: 'Any time that day' }, { id: 'idea', label: 'Idea, no date yet' }]} value=${f.when} onChange=${when => set({ when, date: when === 'idea' ? f.date : (f.date || app.date), start: when === 'time' && !f.start ? (suggestStart(app.model, f.date || app.date, +f.dur || 60, dateOf(app.T) === (f.date || app.date) ? app.T : null) || '12:00') : f.start })} />
         ${f.when !== 'idea' && html`<div class="dt">
           <${DateSelect} app=${app} value=${f.date} onChange=${date => set({ date })} />
-          ${f.when === 'time' && html`<input type="time" value=${f.start} onInput=${e => set({ start: e.target.value })} aria-label="Start time" />`}
+          ${f.when === 'time' && html`<${TimeInput} value=${f.start} onChange=${v => set({ start: v })} label="Start time (24-hour, HH:MM)" />`}
         </div>`}
         ${f.when === 'time' && html`
           <span class="field-label">Time to spend there</span>
@@ -222,7 +222,7 @@ export function Editor({ app, id, draft, onClose }) {
       ${f.type !== 'transport' && html`<${Field} label="Opening hours" hint="Write what you checked and when. Nothing here is verified by the planner."><input value=${f.hours} onInput=${e => set({ hours: e.target.value })} placeholder="e.g. 10:00–16:00, checked 24.12" /><//>`}
       ${f.type !== 'transport' && html`<${Field} label="Address"><input value=${f.place?.address || ''} onInput=${e => set({ place: { ...(f.place || {}), address: e.target.value } })} /><//>`}
       <div class="grid2">
-        <${Field} label="Reservation time"><input type="time" value=${f.resTime} onInput=${e => set({ resTime: e.target.value })} /><//>
+        <${Field} label="Reservation time"><${TimeInput} value=${f.resTime} onChange=${v => set({ resTime: v })} /><//>
         <${Field} label="Price (NOK)"><input type="number" inputmode="decimal" min="0" value=${f.price} onInput=${e => set({ price: e.target.value })} /><//>
       </div>
       <${Field} label="Booking link"><input type="url" inputmode="url" value=${f.link} onInput=${e => set({ link: e.target.value })} placeholder="https://" /><//>
@@ -272,7 +272,7 @@ export function MoveBody({ app, id, schedule, target, onClose }) {
     <${Field} label="Day"><${DateSelect} app=${app} value=${date} onChange=${d => { setDate(d); if (!d) setTimedOn(false) }} allowNone=${true} /><//>
     ${date && html`<${Chips} options=${[{ id: 'time', label: 'At a time' }, { id: 'day', label: 'Any time that day' }]} value=${timedOn ? 'time' : 'day'} onChange=${v => setTimedOn(v === 'time')} />`}
     ${date && timedOn && html`
-      <${Field} label="Start"><input type="time" value=${start} onInput=${ev => setStart(ev.target.value)} /><//>
+      <${Field} label="Start"><${TimeInput} value=${start} onChange=${v => setStart(v)} /><//>
       <span class="field-label">Time to spend there</span>
       <${DurationPicker} value=${dur} onChange=${setDur} />
       ${plan && html`<${FitNote} fit=${plan.fit} issues=${plan.issues} />`}
@@ -283,7 +283,7 @@ export function MoveBody({ app, id, schedule, target, onClose }) {
     <p class="field-hint">Booked trains, buses, boats and reservations are never moved by this. Undo is offered afterwards.</p>
     <div class="formfoot">
       <button class="btn ghost" onClick=${onClose}>Cancel</button>
-      <button class="btn primary" disabled=${same} onClick=${apply}>${plan && !plan.ok ? 'Move anyway' : date ? (schedule && e.s === null ? 'Set time' : 'Move') : 'Move to shortlist'}</button>
+      <button class="btn primary" disabled=${same || (!!date && timedOn && !isTime(start))} onClick=${apply}>${plan && !plan.ok ? 'Move anyway' : date ? (schedule && e.s === null ? 'Set time' : 'Move') : 'Move to shortlist'}</button>
     </div>
   </div>`
 }
@@ -307,7 +307,7 @@ export function ShoreBody({ app, id, stopName, onClose }) {
     <p>${e.vehicle || e.title} is scheduled in <b>${stop.name}</b> from ${timeOf(stop.arrMs)} to ${timeOf(stop.depMs)}: a port window of ${fmtDur((stop.depMs - stop.arrMs) / 60000)}. These are timetable references.</p>
     <p class="note"><${Icon} name="info" size=${16} />${timeOf(stop.depMs)} is when the ship sails, not the last safe boarding time. Set the all-aboard time from what the crew announces. Their instructions always take priority.</p>
     <div class="grid2">
-      <${Field} label="All aboard"><input type="time" value=${time} onInput=${ev => setTime(ev.target.value)} /><//>
+      <${Field} label="All aboard"><${TimeInput} value=${time} onChange=${v => setTime(v)} /><//>
       <${Field} label="Spare time before it (min)"><input type="number" inputmode="numeric" min="0" max="120" step="5" value=${buffer} onInput=${ev => setBuffer(ev.target.value)} /><//>
     </div>
     ${late && html`<p class="formerror"><${Icon} name="alert" size=${16} />That is not before the ${timeOf(stop.depMs)} sailing.</p>`}

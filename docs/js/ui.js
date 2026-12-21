@@ -151,6 +151,22 @@ export function Progress({ pct, tone = 'accent', label }) {
   return html`<div class=${`bar ${tone}`} role="progressbar" aria-valuenow=${v} aria-valuemin="0" aria-valuemax="100" aria-label=${label || 'Progress'}><i style=${`width:${v}%`}></i></div>`
 }
 
+/** A 24-hour HH:MM field. Typed digits get their colon; the device's 12-hour picker is never used. */
+export function TimeInput({ value, onChange, label = 'Time (24-hour, HH:MM)', autofocus = false }) {
+  const valid = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '')
+  const [text, setText] = useState(value || '')
+  useEffect(() => { if (valid(value) && value !== text) setText(value); else if (!value && valid(text)) setText('') }, [value])
+  const onInput = e => {
+    const raw = e.target.value
+    const lone = /^(\d):(\d{0,2})$/.exec(raw)
+    const d = (lone ? '0' + lone[1] + lone[2] : raw.replace(/[^0-9]/g, '')).slice(0, 4)
+    const t = d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d
+    setText(t)
+    onChange(valid(t) ? t : '')
+  }
+  return html`<input class=${`timein ${text && !valid(text) ? 'partial' : ''}`} type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM" maxlength="5" value=${text} onInput=${onInput} aria-label=${label} autofocus=${autofocus} />`
+}
+
 export function useTick(ms) {
   const [, set] = useState(0)
   useEffect(() => { const t = setInterval(() => set(n => n + 1), ms); return () => clearInterval(t) }, [ms])

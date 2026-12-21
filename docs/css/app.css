@@ -85,7 +85,8 @@ a { color: var(--fjord); }
 input:not([type=checkbox]):not([type=range]), select, textarea { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font-size: 1rem; }
 textarea { resize: vertical; min-height: 84px; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--fjord); box-shadow: 0 0 0 3px var(--fjord-wash); }
-input[type=time] { font-weight: 650; min-width: 112px; }
+input.timein.timein { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; width: 104px; min-width: 104px; text-align: center; }
+input.timein.partial { border-color: var(--warn); }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.95rem; }
 .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--ink); flex: none; }
 .stack, .now, .page, .detail, .editor, .pagehead, .dayhead, .block, .detail-sec, .when, .place, .durs, .prep section, .bagcat, .untimed, .tasks { grid-template-columns: minmax(0, 1fr); }
@@ -200,6 +201,7 @@ input[type=time] { font-weight: 650; min-width: 112px; }
 .maplibregl-ctrl-attrib { font-size: 10px; }
 
 /* markers */
+.picking .maplibregl-marker { pointer-events: none; }
 .wr-me { width: 40px; height: 40px; cursor: pointer; z-index: 5; }
 .wr-me .dot { position: absolute; inset: 0; width: auto; height: auto; display: grid; place-items: center; border-radius: 50%; background: var(--signal); color: #fff; border: 3px solid #fff; box-shadow: 0 2px 8px oklch(26% 0.04 250 / 0.35); }
 .wr-me .ring { position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--signal); opacity: 0; animation: ring 2.4s var(--ease) infinite; }
@@ -356,9 +358,10 @@ input[type=time] { font-weight: 650; min-width: 112px; }
 .when, .place, .durs { display: grid; gap: 8px; }
 .dt { display: flex; gap: 8px; }
 .dt .datesel { flex: 1; min-width: 0; }
-.dt input[type=time] { width: auto; flex: none; }
+.dt input.timein.timein { flex: none; }
 .inline-num { display: flex; align-items: center; gap: 8px; font-size: 0.92rem; }
-.inline-num input { width: 96px; }
+.inline-num input[type=number] { width: 96px; flex: none; }
+.grid2 input.timein.timein { width: 100%; text-align: left; }
 .endline { font-size: 0.95rem; color: var(--ink-2); }
 .fit { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--ok-wash); font-size: 0.9rem; }
 .fit.warn { background: var(--warn-wash); }

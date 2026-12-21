@@ -7,7 +7,7 @@ import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf } from './eng
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
 import { bagCount } from './logic.js'
 import { MapController } from './map.js'
-import { Icon, Sheet, entryIcon, modeWord } from './ui.js'
+import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
 import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-bag.js'
@@ -302,7 +302,7 @@ function TimeBody({ value, onSet, onNow, isToday }) {
   const [v, setV] = useState(value)
   return html`<form class="stack" onSubmit=${e => { e.preventDefault(); if (isTime(v)) onSet(v) }}>
     <p>See where the plan puts us at any time of this day. This is only a preview on this phone: nothing in the plan changes and the other phone is not affected.</p>
-    <label class="field"><span class="field-label">Time (24-hour)</span><input type="time" value=${v} onInput=${e => setV(e.target.value)} autofocus /></label>
+    <label class="field"><span class="field-label">Time (24-hour)</span><${TimeInput} value=${v} onChange=${v => setV(v)} autofocus=${true} /></label>
     <div class="formfoot"><button type="button" class="btn ghost" onClick=${onNow}>${isToday ? 'Back to now' : 'Back to Today'}</button><button class="btn primary" disabled=${!isTime(v)}>Preview</button></div>
   </form>`
 }
