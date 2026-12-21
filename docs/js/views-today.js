@@ -5,6 +5,7 @@ import { Icon, Progress, entryIcon, modeWord, planLabel, safeUrl, appleMaps, goo
 import { timeOf, fmtDur, fmtCountdown, fmtDate, weekday, dateOf } from './time.js'
 import { timelineItems, shoreInfo, hasCoords } from './engine.js'
 import * as S from './store.js'
+import { Safe, Outlook, ComingUp } from './views-extra.js'
 
 const mins = ms => Math.max(0, Math.round(ms / 60000))
 const lineName = e => [modeWord(e.mode), e.line && e.line !== modeWord(e.mode) ? e.line : ''].filter(Boolean).join(' ')
@@ -84,6 +85,7 @@ export function NowCard({ app }) {
       ${n.atStop
         ? html`<p class="now-line">At <b>${n.atStop.name}</b>${n.atStop.depMs ? ` · leaves ${timeOf(n.atStop.depMs)}` : ''}${ns ? ` · next ${ns.name} ${timeOf(ns.arrMs)}` : ''}</p>`
         : ns && html`<p class="now-line">Next stop <b>${ns.name}</b> ${timeOf(ns.arrMs)} · in ${fmtCountdown(n.nextStopInMs)}${stopNote(ns) ? html` <span class="mute">(${stopNote(ns)})</span>` : ''}</p>`}
+      <${Safe}><${ComingUp} app=${app} e=${e} /><//>
       ${st.onboard.length > 0 && html`<p class="now-line">On board now: ${st.onboard.map(v => `${v.title} (${timeOf(v.s)}–${timeOf(v.e)})`).join(', ')}</p>`}
       ${n.connection && html`<p class=${`now-line ${n.connection.atRisk ? 'bad' : ''}`}>${n.connection.atRisk ? html`<${Icon} name="alert" size=${16} /> Connection at risk: ` : 'Then '}
         <b>${lineName(n.connection.entry)} ${timeOf(n.connection.entry.s)}</b> from ${n.connection.board.place.name} · ${fmtDur(Math.max(0, n.connection.afterDelayMin))} to change${n.connection.afterDelayMin !== n.connection.totalMin ? ` (booked ${fmtDur(n.connection.totalMin)})` : ''}</p>`}`
@@ -307,6 +309,7 @@ export function Timeline({ app, plan }) {
   const items = timelineItems(plan)
   return html`<div class="timeline-wrap">
     <${DayHeader} app=${app} plan=${plan} />
+    <${Safe}><${Outlook} app=${app} /><//>
     ${items.length > 0 && html`<ol class="timeline">
       ${items.map(it => it.kind === 'gap' ? html`<${GapRow} key=${'g' + it.s} app=${app} g=${it} />`
         : it.kind === 'journey' ? html`<${JourneyRow} key=${it.entry.id} app=${app} row=${it} issues=${plan.issues.get(it.entry.id)} />`

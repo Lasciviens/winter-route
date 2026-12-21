@@ -1,12 +1,12 @@
 // Offline support. The app shell is fetched fresh when there is a connection
 // and served from the cache when there is not. Map tiles that were looked at
 // stay available. Trip data is never cached here: it lives in IndexedDB.
-const SHELL = 'wr-shell-v1'
+const SHELL = 'wr-shell-v2'
 const TILES = 'wr-tiles-v1'
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendor/maplibre-gl.css', 'vendor/maplibre-gl.js', 'vendor/preact-htm.js',
   'vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2', 'vendor/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2',
   'js/main.js', 'js/config.js', 'js/store.js', 'js/engine.js', 'js/geo.js', 'js/time.js', 'js/logic.js', 'js/map.js', 'js/ui.js',
-  'js/views-today.js', 'js/views-edit.js', 'js/views-bag.js', 'js/views-plan.js', 'icons/icon-180.png', 'icons/icon-192.png']
+  'js/views-today.js', 'js/views-edit.js', 'js/views-bag.js', 'js/views-plan.js', 'js/views-extra.js', 'js/sun.js', 'js/scenic.js', 'js/wx.js', 'js/live.js', 'icons/icon-180.png', 'icons/icon-192.png']
 const TILE_HOSTS = ['cache.kartverket.no', 'tiles.openfreemap.org']
 const TILE_LIMIT = 4000
 

@@ -8,6 +8,7 @@ import { bagCount, sortBetween, dropStart } from './logic.js'
 import { bagItems } from './views-bag.js'
 import { BASE_OPTIONS } from './map.js'
 import * as S from './store.js'
+import { Safe, ExtrasBlock } from './views-extra.js'
 
 // ── drag and drop (pointer events, so it works with a thumb) ────────────────
 function useDrag(onDrop) {
@@ -214,6 +215,8 @@ export function MoreView({ app }) {
         <button class="btn ghost" onClick=${() => app.open({ type: 'shortlist' })}><${Icon} name="attraction" size=${17} />Shortlist</button>
       </div>
     </section>`}
+
+    <${Safe}><${ExtrasBlock} app=${app} /><//>
 
     <section class="block">
       <h3 class="sec">Saving and the other phone</h3>

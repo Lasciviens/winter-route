@@ -12,6 +12,7 @@ import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
 import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-bag.js'
 import { PlanView, MoreView, ShortlistBody, ConflictsBody, SignIn } from './views-plan.js'
+import { WalletBody, CostsBody } from './views-extra.js'
 
 const WIDE = '(min-width: 960px)'
 const ceil5 = ms => Math.ceil(ms / 300000) * 300000
@@ -236,6 +237,8 @@ function App() {
     if (m.type === 'prep') return html`<${Sheet} title="Preparation" kicker="Before we leave" onClose=${close} tall=${true}><${PrepBody} /><//>`
     if (m.type === 'shortlist') return html`<${Sheet} title="Shortlist" kicker="Ideas without a date" onClose=${close} tall=${true}><${ShortlistBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'conflicts') return html`<${Sheet} title="Edits to settle" onClose=${close}><${ConflictsBody} onClose=${close} /><//>`
+    if (m.type === 'wallet') return html`<${Sheet} title="Bookings" kicker="And search" onClose=${close} tall=${true}><${WalletBody} app=${app} /><//>`
+    if (m.type === 'costs') return html`<${Sheet} title="Costs" kicker="On the way" onClose=${close} tall=${true}><${CostsBody} app=${app} /><//>`
     if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
     return null
   })()
@@ -284,7 +287,9 @@ function App() {
       <div class="panel-scroll" key=${panelTab}>
         ${panelTab === 'today' && !peek && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
           <div class="btnrow wrap pad"><button class="btn" onClick=${addNew}><${Icon} name="plus" size=${18} />Add</button>
-            <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button></div>`}
+            <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button>
+            <button class="btn ghost" onClick=${() => open({ type: 'wallet' })}><${Icon} name="wallet" size=${18} />Bookings</button>
+            <button class="btn ghost" onClick=${() => open({ type: 'costs' })}><${Icon} name="coins" size=${18} />Costs</button></div>`}
         ${panelTab === 'plan' && html`<${PlanView} app=${app} />`}
         ${panelTab === 'bag' && html`<${BagView} app=${app} />`}
         ${panelTab === 'more' && html`<${MoreView} app=${app} />`}

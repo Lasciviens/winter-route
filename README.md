@@ -75,6 +75,9 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 | `docs/js/engine.js` | Schedule engine: current activity, next commitment, margins, conflicts, scheduled position |
 | `docs/js/store.js` | Local-first store, outbox, merge, sync |
 | `docs/js/map.js` | MapLibre map, route layers, markers |
+| `docs/js/sun.js`, `docs/js/scenic.js` | Daylight (computed on the phone) and landmarks along a traced line, timed from the timetable |
+| `docs/js/wx.js`, `docs/js/live.js` | Optional outside data: forecast, warnings, waves, aurora index, live running information |
+| `docs/js/views-extra.js` | Day outlook, bookings and search, shared costs, calendar export |
 | `sql/schema.sql` | Tables and the two access functions |
 | `tests/` | Tests (invented data only) |
 
@@ -82,4 +85,5 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 
 MapLibre GL JS, Preact and htm, Schibsted Grotesk (SIL OFL). Background maps
 by OpenFreeMap (© OpenMapTiles, © OpenStreetMap contributors) and © Kartverket. Place search by Photon
-(OpenStreetMap data). Weather from MET Norway.
+(OpenStreetMap data). Weather, warnings and waves from MET Norway. Live running
+information from Entur. Aurora index from NOAA SWPC.

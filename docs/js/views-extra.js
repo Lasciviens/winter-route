@@ -1,0 +1,470 @@
+// Extras around the plan: daylight, the outlook for a day (weather along the
+// planned positions, warnings, sea state, northern lights), what to look for
+// from the window, live running information, a bookings wallet with search,
+// shared costs, a calendar export and a "where we are" message.
+// Everything here is optional: if any of it fails, the plan is still there.
+import { html, Component, useEffect, useReducer, useState } from '../vendor/preact-htm.js'
+import { Icon, Field, Chips, ConfirmButton, entryIcon, modeWord, safeUrl, catLabel } from './ui.js'
+import { toMs, dateOf, timeOf, addDays, fmtDate, fmtDur, fmtCountdown, weekday } from './time.js'
+import { stateAt, journeyAt, hasCoords } from './engine.js'
+import { haversine } from './geo.js'
+import { sunTimes, sunAlt, lightOf } from './sun.js'
+import { highlights, nextHighlight, journeyLight, nearStop } from './scenic.js'
+import * as WX from './wx.js'
+import { lookup } from './live.js'
+import * as S from './store.js'
+
+/** Anything in here that throws is left out instead of taking the page down. */
+export class Safe extends Component {
+  constructor() { super(); this.state = { bad: false } }
+  componentDidCatch(e) { console.warn('extra left out', e); this.setState({ bad: true }) }
+  render(props, state) { return state.bad ? null : props.children }
+}
+function useWx() { const [, f] = useReducer(n => n + 1, 0); useEffect(() => WX.subscribe(f), []) }
+const deg = v => `${Math.round(v) === 0 ? 0 : Math.round(v)}°`
+const noonOf = date => toMs(`${date}T12:00`)
+
+/** A short place name for a planned position: the nearest stop of any journey. */
+function placeName(model, pos) {
+  if (!pos) return ''
+  let best = null
+  for (const j of model.journeys) for (const s of j.stops) {
+    if (!hasCoords(s)) continue
+    const d = haversine([s.lon, s.lat], [pos.lon, pos.lat])
+    if (!best || d < best.d) best = { d, name: s.name }
+  }
+  return best && best.d < 30000 ? String(best.name).replace(/\s+(S|stasjon|ferjekai|kai)$/i, '') : ''
+}
+const posAt = (model, ms) => stateAt(model, ms).position || null
+
+// ── notes for particular dates (a general pattern; each place decides for itself) ──
+const DATE_NOTES = {
+  '12-23': ['Little Christmas Eve', 'Normal opening hours, and the last full shopping day. Buy food, drinks and anything from Vinmonopolet for the next days today.'],
+  '12-24': ['Christmas Eve', 'Shops usually close around 15:00–16:00 and Vinmonopolet earlier. Most restaurants are closed in the evening unless booked, and public transport thins out from the afternoon.'],
+  '12-25': ['Christmas Day', 'Public holiday. Shops and Vinmonopolet are closed and many museums and restaurants too. Transport runs a holiday timetable. Kiosks and petrol stations are the fallback.'],
+  '12-26': ['Second day of Christmas', 'Public holiday. Shops and Vinmonopolet are closed; more cafés and restaurants reopen than on the 25th. Transport runs a holiday timetable.'],
+  '12-31': ['New Year’s Eve', 'Shops and Vinmonopolet close early, around 15:00–18:00. Fireworks at midnight.'],
+  '01-01': ['New Year’s Day', 'Public holiday. Nearly everything is closed.'],
+}
+function dateNote(date) {
+  const n = DATE_NOTES[date.slice(5)]
+  if (n) return n
+  if (weekday(date) === 'Sunday') return ['Sunday', 'Ordinary shops and Vinmonopolet are closed on Sundays. Small groceries, kiosks and most cafés are open.']
+  return null
+}
+
+// ── daylight ────────────────────────────────────────────────────────────────
+function lightGradient(t) {
+  const pct = ms => `${Math.max(0, Math.min(100, ((ms - t.d0) / (t.d1 - t.d0)) * 100)).toFixed(1)}%`
+  if (t.rise === null || t.set === null) {
+    if (t.dawn !== null && t.dusk !== null) return `linear-gradient(to right, var(--night) ${pct(t.dawn)}, var(--dusk) ${pct(t.dawn)}, var(--dusk) ${pct(t.dusk)}, var(--night) ${pct(t.dusk)})`
+    return 'var(--night)'
+  }
+  const a = pct(t.dawn ?? t.rise), b = pct(t.rise), c = pct(t.set), d = pct(t.dusk ?? t.set)
+  return `linear-gradient(to right, var(--night) ${a}, var(--dusk) ${a}, var(--dusk) ${b}, var(--sun) ${b}, var(--sun) ${c}, var(--dusk) ${c}, var(--dusk) ${d}, var(--night) ${d})`
+}
+export function DayLight({ app }) {
+  const { model, date, T } = app
+  const pos = posAt(model, noonOf(date))
+  if (!pos) return null
+  const t = sunTimes(date, pos.lat, pos.lon)
+  const name = placeName(model, pos)
+  const isNow = dateOf(T) === date
+  const nowPct = ((T - t.d0) / (t.d1 - t.d0)) * 100
+  let line
+  if (t.rise === null) line = html`<b>No sunrise</b> today${t.dawn !== null ? ` · twilight ${timeOf(t.dawn)}–${timeOf(t.dusk)}` : ''}`
+  else line = html`<b>${timeOf(t.rise)}–${timeOf(t.set)}</b> sun up · ${fmtDur(t.dayMin)}${t.dawn !== null && t.dusk !== null ? html` <span class="mute">· light enough ${timeOf(t.dawn)}–${timeOf(t.dusk)}</span>` : ''}`
+  let nowLine = null
+  if (isNow && t.rise !== null) {
+    if (T < t.dawn) nowLine = `First light in ${fmtCountdown(t.dawn - T)}`
+    else if (T < t.rise) nowLine = `Sunrise in ${fmtCountdown(t.rise - T)}`
+    else if (T < t.set) nowLine = `Sunset in ${fmtCountdown(t.set - T)}`
+    else if (T < t.dusk) nowLine = `Dark in ${fmtCountdown(t.dusk - T)}`
+  }
+  return html`<div class="daylight" title="Astronomical times. Mountains and fjord walls hide the sun earlier.">
+    <p class="dl-line"><${Icon} name="sun" size=${16} /><span>${line}${name ? html` <span class="mute">· around ${name}</span>` : ''}</span></p>
+    <div class="dl-bar" style=${`background:${lightGradient(t)}`} role="img" aria-label="Daylight across the day">${isNow && html`<i style=${`left:${nowPct.toFixed(1)}%`}></i>`}</div>
+    <div class="dl-scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    ${nowLine && html`<p class="dl-now">${nowLine}${t.noonAlt < 8 ? html` <span class="mute">· the sun only reaches ${Math.max(0, Math.round(t.noonAlt))}° above the horizon</span>` : ''}</p>`}
+  </div>`
+}
+
+// ── the outlook for the selected day ────────────────────────────────────────
+function planPoints(model, date, T) {
+  const out = []
+  const start = dateOf(T) === date ? Math.max(6, Math.floor((T - toMs(date)) / 3600000)) : 8
+  for (let h = start + (start % 2); h <= 22 && out.length < 8; h += 2) {
+    const ms = toMs(date) + h * 3600000
+    const pos = posAt(model, ms)
+    if (pos) out.push({ ms, pos })
+  }
+  if (dateOf(T) === date && out.length < 3) { const pos = posAt(model, T); if (pos && !out.length) out.push({ ms: T, pos }) }
+  return out
+}
+function Forecast({ app }) {
+  const { model, date, T } = app
+  const pts = planPoints(model, date, T)
+  let lastName = null, any = false, coldest = null, slippery = false
+  const cells = pts.map(p => {
+    const hit = WX.forecast(p.pos.lat, p.pos.lon)
+    const w = hit ? WX.at(hit.data, p.ms) : null
+    const name = placeName(model, p.pos)
+    const show = name && name !== lastName ? name : ''
+    if (name) lastName = name
+    if (!w) return { ...p, w: null, name: show }
+    any = true
+    const f = WX.feels(w.temp, w.wind)
+    if (!coldest || f < coldest.f) coldest = { f, ms: p.ms, name }
+    if (w.temp > -2.5 && w.temp < 2.5 && (w.mm || 0) >= 0.2) slippery = true
+    return { ...p, w, f, name: show, st: stateAt(model, p.ms).now?.kind }
+  })
+  if (!any) return null
+  const fetched = Math.max(...pts.map(p => WX.forecast(p.pos.lat, p.pos.lon)?.fetched || 0))
+  return html`<div class="fc">
+    <h3 class="sec">Weather where the plan puts us</h3>
+    <ol class="fc-row">${cells.map(c => html`<li key=${c.ms} class=${`fc-cell k-${c.w ? WX.skyKind(c.w.sym) : 'none'} ${lightOf(sunAlt(c.ms, c.pos.lat, c.pos.lon))}`}>
+      <span class="fc-t">${timeOf(c.ms)}</span>
+      ${c.w ? html`<b class="fc-temp">${deg(c.w.temp)}</b>
+        <span class="fc-sky">${WX.skyWord(c.w.sym) || '–'}</span>
+        <span class="fc-x">${[c.w.temp - c.f >= 2.5 ? `feels ${deg(c.f)}` : '', (c.w.mm || 0) >= 0.2 ? `${(c.w.mm / c.w.h).toFixed(1)} mm/h` : '', c.w.wind >= 8 ? `wind ${Math.round(c.w.wind)}` : ''].filter(Boolean).join(' · ')}</span>`
+        : html`<span class="fc-sky mute">no forecast</span>`}
+      <span class="fc-p">${c.name || (c.st === 'journey' ? 'on the way' : '')}</span>
+    </li>`)}</ol>
+    ${coldest && coldest.f <= -8 && html`<p class="fc-note"><${Icon} name="info" size=${15} />Coldest: feels like <b>${deg(coldest.f)}</b> around ${timeOf(coldest.ms)}${coldest.name ? ` near ${coldest.name}` : ''}. Wool layers, hat and gloves.</p>`}
+    ${slippery && html`<p class="fc-note"><${Icon} name="info" size=${15} />Around freezing with rain or snow: pavements can be icy.</p>`}
+    <p class="mute fc-src">Forecast by MET Norway${fetched ? `, fetched ${timeOf(fetched)}` : ''}. Follows the planned positions, not a live location.</p>
+  </div>`
+}
+
+function Alerts({ app }) {
+  const { model, date, T } = app
+  const d0 = toMs(date), d1 = toMs(addDays(date, 1))
+  const seen = new Map()
+  for (const ms of [dateOf(T) === date ? T : noonOf(date), d0 + 8 * 3600000, d0 + 20 * 3600000]) {
+    const pos = posAt(model, ms)
+    const hit = pos && WX.alerts(pos.lat, pos.lon)
+    for (const a of hit?.data || []) if ((!a.to || a.to > Math.max(d0, Date.now() - 3600000)) && (!a.from || a.from < d1)) seen.set(a.id || a.title + a.area, a)
+  }
+  if (!seen.size) return null
+  return html`<div class="alerts">${[...seen.values()].slice(0, 4).map(a => html`<div key=${a.id} class=${`note warn lvl-${a.color}`}><${Icon} name="alert" size=${17} />
+    <span><b>${a.color ? `${a.color[0].toUpperCase()}${a.color.slice(1)} warning: ` : ''}${a.title}</b>${a.area ? ` · ${a.area}` : ''}${a.from && a.to ? ` · ${fmtDate(dateOf(a.from)).slice(0, 5)} ${timeOf(a.from)} – ${dateOf(a.to) !== dateOf(a.from) ? fmtDate(dateOf(a.to)).slice(0, 5) + ' ' : ''}${timeOf(a.to)}` : ''}<br />${a.text} ${a.advice}<br /><span class="mute">MET Norway</span></span></div>`)}</div>`
+}
+
+const seaWord = m => (m < 1 ? 'calm' : m < 2 ? 'a gentle swell' : m < 3 ? 'noticeable movement' : m < 4.5 ? 'rough' : 'very rough')
+/** Wave heights for the open stretches of a sailing, and the highest on the selected day. */
+export function SeaState({ app, j, date }) {
+  useWx()
+  const { model } = app
+  if (!j || j.s === null || (j.mode !== 'ship' && j.mode !== 'boat')) return null
+  const waveAt = (pos, ms) => {
+    const hit = pos && WX.waves(pos.lat, pos.lon)
+    if (!hit) return null
+    let best = null
+    for (const x of hit.data) if (!best || Math.abs(x.t - ms) < Math.abs(best.t - ms)) best = x
+    return best && Math.abs(best.t - ms) < 2 * 3600000 ? best.m : null
+  }
+  const open = highlights(model, j).filter(h => h.sea).map(h => ({ ...h, m: waveAt({ lat: h.lat, lon: h.lon }, h.ms) }))
+  let peak = null
+  if (date) {
+    const a = Math.max(j.s, toMs(date)), b = Math.min(j.e, toMs(addDays(date, 1)))
+    for (let t = a, n = 0; t < b && n < 14; t += 2 * 3600000, n++) {
+      const ja = journeyAt(model, j, t)
+      if (ja.at || !ja.pos) continue
+      const m = waveAt(ja.pos, t)
+      if (m !== null && (!peak || m > peak.m)) peak = { m, ms: t }
+    }
+  }
+  const rows = open.filter(h => !date || (h.ms >= toMs(addDays(date, -1)) + 12 * 3600000 && h.ms < toMs(addDays(date, 1)) + 12 * 3600000))
+  if (!rows.length && !peak) return null
+  const worst = Math.max(peak?.m || 0, ...rows.map(r => r.m || 0))
+  return html`<div class=${`sea ${worst >= 3 ? 'rough' : ''}`}>
+    <p class="sea-head"><${Icon} name="wave" size=${17} /><b>Sea on the way</b>${j.vehicle ? html` <span class="mute">· ${j.vehicle}</span>` : ''}</p>
+    <ul>
+      ${rows.map(h => html`<li key=${h.name}><b>${h.name}</b> about ${timeOf(h.ms)}${dateOf(h.ms) !== (date || dateOf(j.s)) ? html` <small>${fmtDate(dateOf(h.ms)).slice(0, 5)}</small>` : ''} · ${h.m !== null ? html`waves <b>${h.m.toFixed(1)} m</b>, ${seaWord(h.m)}` : html`<span class="mute">open sea, no wave forecast yet</span>`}</li>`)}
+      ${peak && html`<li>Highest while sailing ${date ? 'this day' : ''}: <b>${peak.m.toFixed(1)} m</b> around ${timeOf(peak.ms)}, ${seaWord(peak.m)}</li>`}
+    </ul>
+    ${worst >= 2.5 && html`<p class="fc-note"><${Icon} name="info" size=${15} />If either of us gets seasick, take a tablet about an hour before, stay midships and low, and look at the horizon.</p>`}
+    <p class="mute fc-src">Wave forecast by MET Norway. Times follow the timetable.</p>
+  </div>`
+}
+
+function Aurora({ app }) {
+  const { model, date } = app
+  const from = toMs(date) + 17 * 3600000, to = toMs(addDays(date, 1)) + 7 * 3600000
+  if (to < Date.now()) return null
+  const pos = posAt(model, toMs(date) + 22 * 3600000)
+  if (!pos || pos.lat < 58) return null
+  const k = WX.kp()
+  const a = k && WX.auroraFor(k.data, pos.lat, from, to)
+  if (!a) return null
+  const fc = WX.forecast(pos.lat, pos.lon)
+  const w = fc ? WX.at(fc.data, Math.max(from + 3600000, Math.min(to, a.at + 5400000))) : null
+  const cloud = w && typeof w.cloud === 'number' ? Math.round(w.cloud) : null
+  const blocked = cloud !== null && cloud >= 80
+  const words = { good: 'a real chance', possible: 'possible', slim: 'a slim chance, low in the north', unlikely: 'unlikely this far south' }
+  const peakAt = Math.max(from, Math.min(to - 3600000, a.at))
+  if (a.level === 'unlikely') return html`<p class="aurora-no mute"><${Icon} name="moon" size=${15} />Northern lights tonight: unlikely here (Kp up to ${a.kp.toFixed(1)}, about ${a.need} needed).</p>`
+  return html`<div class=${`aurora ${a.level} ${blocked ? 'blocked' : ''}`}>
+    <p><${Icon} name="moon" size=${16} /><span><b>Northern lights tonight: ${blocked && a.level !== 'unlikely' ? 'activity, but cloudy' : words[a.level]}</b>
+      <br /><span class="mute">Kp up to ${a.kp.toFixed(1)} around ${timeOf(peakAt)}–${timeOf(peakAt + 3 * 3600000)}; about ${a.need} is needed at this latitude${cloud !== null ? ` · cloud cover ${cloud}%` : ''}${placeName(model, pos) ? ` · ${placeName(model, pos)}` : ''}.${a.level !== 'unlikely' && !blocked ? ' Look north, away from lights; on a ship, from the dark side of the deck.' : ''} NOAA forecast, a rough guide.</span></span></p>
+  </div>`
+}
+
+/** Shown under the day header on Today. */
+export function Outlook({ app }) {
+  useWx()
+  const { model, date } = app
+  const note = dateNote(date)
+  const d0 = toMs(date), d1 = toMs(addDays(date, 1))
+  const sailings = model.journeys.filter(j => j.mode === 'ship' && j.s < d1 && j.e > d0)
+  return html`<section class="outlook">
+    <${Safe}><${DayLight} app=${app} /><//>
+    ${note && html`<p class="note datenote"><${Icon} name="info" size=${16} /><span><b>${note[0]}.</b> ${note[1]} <span class="mute">General pattern; check the places we count on.</span></span></p>`}
+    <${Safe}><${Alerts} app=${app} /><//>
+    <${Safe}><${Forecast} app=${app} /><//>
+    ${sailings.map(j => html`<${Safe} key=${j.id}><${SeaState} app=${app} j=${j} date=${date} /><//>`)}
+    <${Safe}><${Aurora} app=${app} /><//>
+  </section>`
+}
+
+// ── from the window ─────────────────────────────────────────────────────────
+const sideWord = h => (h.side === 'left' ? 'on the left' : h.side === 'right' ? 'on the right' : h.side === 'ahead' ? 'ahead' : h.side === 'behind' ? 'behind us' : '')
+function LightBar({ light }) {
+  return html`<div class="lightbar" role="img" aria-label="Daylight during the journey">${light.segs.map((s, i) => html`<i key=${i} class=${s.light} style=${`flex:${Math.max(1, s.e - s.s)}`}></i>`)}</div>`
+}
+function lightSentence(j, l) {
+  if (l.kind === 'dark') return 'This whole journey is in the dark.'
+  if (l.kind === 'day') return 'Daylight all the way.'
+  const days = l.segs.filter(s => s.light === 'day')
+  if (!days.length) return 'Twilight only: shapes and snow, not much colour.'
+  return days.map(s => `Daylight ${timeOf(s.s)}–${timeOf(s.e)}${s.s > j.s + 300000 ? ` (from around ${nearStop(j, s.s)})` : ''}${s.e < j.e - 300000 ? ` (until around ${nearStop(j, s.e)})` : ''}`).join('; ') + `. ${Math.round(l.dayPct * 100)}% of the journey.`
+}
+/** In a journey's details: how much of it is in daylight and what passes the window. */
+export function Scenery({ app, e }) {
+  const { model, T } = app
+  const [all, setAll] = useState(false)
+  const l = journeyLight(model, e)
+  const list = highlights(model, e)
+  if (!l && !list.length) return null
+  const seen = list.filter(h => h.light !== 'dark' && (h.side === 'left' || h.side === 'right'))
+  const left = seen.filter(h => h.side === 'left').length, right = seen.length - left
+  const shown = all ? list : list.filter(h => h.light !== 'dark' || h.sea)
+  return html`<section class="detail-sec scenery">
+    <h3>From the window</h3>
+    ${l && html`<${LightBar} light=${l} /><p>${lightSentence(e, l)}</p>`}
+    ${Math.abs(left - right) >= 2 && html`<p class="mute">More of the views in daylight are on the <b>${left > right ? 'left' : 'right'}</b> side in the direction of travel (${Math.max(left, right)} of ${seen.length}).</p>`}
+    ${shown.length > 0 && html`<ol class="sights">${shown.map(h => html`<li key=${h.name} class=${`${h.ms <= T ? 'passed' : ''} ${h.light}`}>
+      <span class="t">${timeOf(h.ms)}</span>
+      <span><b>${h.name}</b>${sideWord(h) ? html` <i class=${`side ${h.side}`}>${sideWord(h)}</i>` : ''}${h.light === 'dark' ? html` <i class="side dark">in the dark</i>` : h.light === 'twilight' ? html` <i class="side dark">twilight</i>` : ''}<br /><small>${h.text}</small></span></li>`)}</ol>`}
+    ${list.length > shown.length && html`<button class="disclose" onClick=${() => setAll(true)}><${Icon} name="down" size=${16} />${list.length - shown.length} more that we pass in the dark</button>`}
+    ${list.length > 0 && html`<p class="field-hint">Times come from the timetable and the traced line, so they move with a delay. Positions are approximate.</p>`}
+  </section>`
+}
+/** On the Today card while travelling: the next thing to look for. */
+export function ComingUp({ app, e }) {
+  const { model, T } = app
+  const h = nextHighlight(model, e, T, 50)
+  const l = journeyLight(model, e)
+  const p = journeyAt(model, e, T).pos
+  const nowLight = p ? lightOf(sunAlt(T, p.lat, p.lon)) : null
+  const nextDay = l && nowLight === 'dark' ? l.segs.find(s => s.light !== 'dark' && s.s > T) : null
+  if (!h && !nextDay) return null
+  return html`<div class="comingup">
+    ${h && html`<p class="now-line"><${Icon} name="eye" size=${16} /> ${h.ms <= T ? 'Passing now' : html`In <b>${fmtCountdown(h.ms - T)}</b>`}: <b>${h.name}</b>${sideWord(h) ? ` ${sideWord(h)}` : ''}${h.light === 'dark' ? html` <span class="mute">(in the dark)</span>` : ''} <span class="mute">· ${h.text}</span></p>`}
+    ${nextDay && html`<p class="now-line mute"><${Icon} name="sun" size=${15} /> First light outside in ${fmtCountdown(nextDay.s - T)}, around ${nearStop(e, nextDay.s)}.</p>`}
+  </div>`
+}
+
+// ── live running information ────────────────────────────────────────────────
+const signed = n => (n > 0 ? `+${n}` : String(n))
+export function Live({ app, e }) {
+  const [res, setRes] = useState({ state: 'idle' })
+  const realNow = Date.now()
+  const inWindow = e.s !== null && realNow > e.s - 4 * 3600000 && realNow < e.e + 90 * 60000
+  const can = inWindow && (e.mode === 'train' || e.mode === 'bus' || e.mode === 'boat' || e.mode === 'ship')
+  const run = () => {
+    setRes(r => ({ ...r, state: 'busy' }))
+    lookup(e).then(v => setRes({ state: v ? 'ok' : 'none', v }), () => setRes(r => ({ state: 'fail', v: r.v })))
+  }
+  useEffect(() => {
+    if (!can || navigator.onLine === false) return
+    run()
+    const t = setInterval(() => { if (!document.hidden) run() }, 75000)
+    return () => clearInterval(t)
+  }, [e.id, can])
+  if (!can) return null
+  const v = res.v
+  const delay = v ? Math.max(0, v.arrDelay) : 0
+  const departed = v && realNow >= v.depExpected
+  return html`<section class="detail-sec liveinfo">
+    <h3><${Icon} name="live" size=${14} /> Live from Entur</h3>
+    ${res.state === 'busy' && !v && html`<p class="mute">Checking…</p>`}
+    ${res.state === 'none' && html`<p class="mute">Entur has no live information for this departure right now.</p>`}
+    ${res.state === 'fail' && !v && html`<p class="mute">Could not reach Entur. <button class="textbtn" onClick=${run}>Try again</button></p>`}
+    ${v && html`
+      ${v.cancelled && html`<p class="note warn"><${Icon} name="alert" size=${16} /><b>Entur reports this departure as cancelled.</b> Check with the operator.</p>`}
+      <dl class="facts">
+        ${!departed && html`<div><dt>Departure</dt><dd><b>${timeOf(v.depExpected)}</b>${v.depDelay ? html` <span class="late">${signed(v.depDelay)} min</span>` : ' on time'}${v.platform ? ` · ${e.mode === 'train' ? 'track' : 'platform'} ${v.platform}` : ''}</dd></div>`}
+        ${departed && v.next && html`<div><dt>Next stop</dt><dd>${v.next.name} <b>${timeOf(v.next.expected)}</b>${v.next.delay ? html` <span class="late">${signed(v.next.delay)} min</span>` : ''}</dd></div>`}
+        <div><dt>Arrival</dt><dd><b>${timeOf(v.arrExpected)}</b>${v.arrDelay ? html` <span class="late">${signed(v.arrDelay)} min</span>` : ' on time'}</dd></div>
+      </dl>
+      ${v.notes.map((n, i) => html`<p key=${i} class="note"><${Icon} name="info" size=${16} />${n}</p>`)}
+      ${!v.realtime && html`<p class="mute">No live signal from the vehicle yet: these are timetable times.</p>`}
+      ${v.realtime && delay !== (e.delay || 0) && html`<button class="btn small" onClick=${() => S.change(delay ? `Delay set to ${delay} min: “${e.title}”` : `Back on time: “${e.title}”`, () => S.patch(e.id, { delay: delay || undefined }))}>${delay ? `Use ${signed(delay)} min in our plan` : 'Clear our delay: it is on time'}</button>`}
+      <p class="field-hint">Checked ${timeOf(v.checked)}. Using the delay moves the marker and warns about a tight connection, on both phones.</p>`}
+  </section>`
+}
+
+// ── bookings wallet and search ──────────────────────────────────────────────
+const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); S.showToast(`${what} copied`) } catch { S.showToast(text) } }
+const entryWhen = e => (e.type === 'stay' ? e.from : e.date) || ''
+const entryFacts = e => {
+  const D = e.details || {}
+  return [D.booking && ['Booking', D.booking], D.seat && ['Seats', D.seat], D.cabin && [e.mode === 'ship' ? 'Cabin' : 'Seating', D.cabin], D.platform && ['Platform', D.platform], D.checkin && ['Check-in', D.checkin], D.checkout && ['Check-out', D.checkout], D.boarding && ['Latest boarding', D.boarding], e.resTime && ['Reservation', e.resTime]].filter(Boolean)
+}
+const haystack = e => [e.title, e.line, e.operator, e.vehicle, e.notes, e.hours, e.area, e.from?.name, e.to?.name, e.place?.name, e.place?.address, e.arrive, e.board?.text, ...Object.values(e.details || {}), ...(e.stops || []).map(s => s.name)].filter(v => typeof v === 'string').join(' \n ').toLowerCase()
+export function WalletBody({ app }) {
+  const { model } = app
+  const [q, setQ] = useState('')
+  const needle = q.trim().toLowerCase()
+  const booked = e => e.active !== false && (entryFacts(e).length > 0 || safeUrl(e.ticket) || e.type === 'stay' || (e.plan === 'booked' && e.type !== 'task'))
+  const list = model.entries.filter(e => (needle ? needle.split(/\s+/).every(w => haystack(e).includes(w)) : booked(e)))
+    .sort((a, b) => (entryWhen(a) || '9999').localeCompare(entryWhen(b) || '9999') || (a.s || 0) - (b.s || 0))
+  let last = null
+  return html`<div class="stack wallet">
+    <div class="searchbox"><${Icon} name="search" size=${18} /><input value=${q} onInput=${e => setQ(e.target.value)} placeholder="Search the whole plan: a name, a seat, a reference" aria-label="Search the plan" enterkeyhint="search" autocomplete="off" /></div>
+    ${!needle && html`<p class="mute">Everything booked, in order. Tap a reference to copy it.</p>`}
+    ${list.length === 0 && html`<p class="empty">${needle ? `Nothing in the plan matches “${q.trim()}”.` : 'No bookings are saved yet.'}</p>`}
+    <ul class="wlist">${list.slice(0, 120).map(e => {
+      const d = entryWhen(e), head = d !== last; last = d
+      const facts = entryFacts(e), ticket = safeUrl(e.ticket)
+      return html`<li key=${e.id}>
+        ${head && html`<h3 class="sec">${d ? `${weekday(d, true)} ${fmtDate(d)}` : 'No date'}</h3>`}
+        <div class="wcard">
+          <button class="wmain" onClick=${() => app.openEntry(e.id)}>
+            <span class=${`w-ic ${e.type === 'transport' ? `mode-${e.mode}` : ''}`}><${Icon} name=${entryIcon(e)} size=${18} /></span>
+            <span class="w-text"><b>${e.title}</b><small>${e.type === 'transport' && e.s !== null ? `${timeOf(e.s)}–${timeOf(e.e)} · ${modeWord(e.mode)}` : e.type === 'stay' ? `${fmtDate(e.from).slice(0, 5)} → ${fmtDate(e.to).slice(0, 5)}` : e.s !== null ? `${timeOf(e.s)}–${timeOf(e.e)} · ${catLabel(e)}` : catLabel(e)}${typeof e.price === 'number' ? ` · ${e.price.toLocaleString('en-GB')} NOK` : ''}</small></span>
+            <${Icon} name="right" size=${16} /></button>
+          ${facts.length > 0 && html`<dl class="wfacts">${facts.map(([k, v]) => html`<div key=${k}><dt>${k}</dt><dd><button class="copyval" onClick=${() => copy(String(v), k)} aria-label=${`Copy ${k}: ${v}`}>${v}<${Icon} name="copy" size=${14} /></button></dd></div>`)}</dl>`}
+          ${ticket && html`<a class="btn small" href=${ticket} target="_blank" rel="noopener"><${Icon} name="ticket" size=${16} />Open ticket</a>`}
+        </div></li>`
+    })}</ul>
+  </div>`
+}
+
+// ── shared costs ────────────────────────────────────────────────────────────
+const nok = v => { const r = Math.round(v * 100) / 100; return `${r.toLocaleString('en-GB', Number.isInteger(r) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })} NOK` }
+export function costSummary(expenses) {
+  const paid = { a: 0, b: 0 }
+  let aOwesB = 0
+  for (const x of expenses) {
+    const amt = +x.amount || 0, by = x.by === 'b' ? 'b' : 'a', other = by === 'a' ? 'b' : 'a'
+    paid[by] += amt
+    const share = x.split === 'both' || !x.split ? amt / 2 : x.split === other ? amt : 0
+    aOwesB += by === 'b' ? share : -share
+  }
+  return { paid, total: paid.a + paid.b, aOwesB }
+}
+export function CostsBody({ app }) {
+  const me = S.store.slot || 'a', other = S.partnerSlot()
+  const names = { [me]: 'Me', [other]: S.memberName(other, 'Partner') }
+  const list = S.all('expense').sort((x, y) => (y.data.at || 0) - (x.data.at || 0))
+  const sum = costSummary(list.map(d => d.data))
+  const [title, setTitle] = useState(''); const [amount, setAmount] = useState(''); const [by, setBy] = useState(me); const [split, setSplit] = useState('both')
+  const amt = parseFloat(String(amount).replace(',', '.'))
+  const add = ev => {
+    ev.preventDefault()
+    if (!title.trim() || !(amt > 0)) return
+    S.change(`Added cost “${title.trim()}”`, () => S.put(S.newId('x'), 'expense', { title: title.trim().slice(0, 80), amount: Math.round(amt * 100) / 100, by, split, date: dateOf(app.T), at: Date.now() }), { quiet: true })
+    setTitle(''); setAmount('')
+  }
+  const owes = Math.abs(sum.aOwesB) < 0.5 ? null : sum.aOwesB > 0 ? ['a', 'b'] : ['b', 'a']
+  const who = s => (s === me ? 'I' : names[s]), whom = s => (s === me ? 'me' : names[s])
+  const booked = app.model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number').reduce((n, e) => n + e.price, 0)
+  return html`<div class="stack costs">
+    <div class="balance">
+      <p class="balance-big">${owes ? html`${who(owes[0])} ${owes[0] === me ? 'owe' : 'owes'} ${whom(owes[1])} <b>${nok(Math.abs(sum.aOwesB))}</b>` : list.length ? html`<b>All square</b>` : html`<b>Nothing spent yet</b>`}</p>
+      ${list.length > 0 && html`<p class="mute">Spent on the way: ${nok(sum.total)} · I paid ${nok(sum.paid[me])}, ${names[other]} paid ${nok(sum.paid[other])}.${booked ? ` Booked in advance: ${nok(booked)}.` : ''}</p>`}
+    </div>
+    <form class="costform" onSubmit=${add}>
+      <div class="grid2"><${Field} label="What"><input value=${title} onInput=${e => setTitle(e.target.value)} placeholder="Lunch, taxi, tickets…" maxlength="80" enterkeyhint="next" /><//>
+        <${Field} label="Amount (NOK)"><input value=${amount} onInput=${e => setAmount(e.target.value)} inputmode="decimal" placeholder="0" /><//></div>
+      <${Field} label="Paid by"><${Chips} options=${[{ id: me, label: 'Me' }, { id: other, label: names[other] }]} value=${by} onChange=${setBy} /><//>
+      <${Field} label="For"><${Chips} options=${[{ id: 'both', label: 'Both of us' }, { id: me, label: 'Only me' }, { id: other, label: `Only ${names[other]}` }]} value=${split} onChange=${setSplit} /><//>
+      <button class="btn primary wide" disabled=${!title.trim() || !(amt > 0)}><${Icon} name="plus" size=${17} />Add cost</button>
+    </form>
+    ${list.length > 0 && html`<ul class="costlist">${list.map(d => { const x = d.data; return html`<li key=${d.id}>
+      <span class="c-main"><b>${x.title}</b><small>${fmtDate(x.date || '').slice(0, 5)} · ${x.by === me ? 'I' : names[other]} paid · ${x.split === 'both' || !x.split ? 'shared' : x.split === me ? 'for me' : `for ${names[other]}`}${S.isPending(d.id) ? ' · not sent yet' : ''}</small></span>
+      <span class="c-amt">${nok(+x.amount || 0)}</span>
+      <${ConfirmButton} label="" confirm="Delete?" icon="trash" cls="iconbtn quiet delbtn" onConfirm=${() => S.change(`Removed cost “${x.title}”`, () => S.remove(d.id))} /></li>` })}</ul>`}
+    <p class="field-hint">Both phones see the same list. Shared costs are split in half.</p>
+  </div>`
+}
+
+// ── calendar export and a message for people at home ────────────────────────
+const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1')
+const icsT = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+const fold = line => { const out = []; let s = line; while (s.length > 70) { out.push(s.slice(0, 70)); s = ' ' + s.slice(70) } out.push(s); return out.join('\r\n') }
+export function buildIcs(model) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Winter Route//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsEsc(model.trip.name || 'Trip')}`]
+  const ev = (id, s, e, title, where, notes, alarmMin) => {
+    L.push('BEGIN:VEVENT', `UID:${id}@winter-route`, `DTSTAMP:${icsT(Date.now())}`, `DTSTART:${icsT(s)}`, `DTEND:${icsT(e)}`, `SUMMARY:${icsEsc(title)}`)
+    if (where) L.push(`LOCATION:${icsEsc(where)}`)
+    if (notes) L.push(`DESCRIPTION:${icsEsc(notes)}`)
+    if (alarmMin) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(title)}`, `TRIGGER:-PT${alarmMin}M`, 'END:VALARM')
+    L.push('END:VEVENT')
+  }
+  for (const j of model.journeys) {
+    const D = j.details || {}
+    ev(j.id, j.s, j.e, `${j.line || modeWord(j.mode)} ${j.from?.name || ''} → ${j.to?.name || ''}`, j.board?.place?.name || j.from?.name, [D.platform, D.seat && `Seats: ${D.seat}`, D.cabin && `Cabin: ${D.cabin}`, D.booking && `Booking: ${D.booking}`, j.board?.text].filter(Boolean).join('\n'), 30 + (j.board?.walkMin || 0))
+  }
+  for (const v of model.timed) if (!v.onboardOf || v.plan === 'booked') ev(v.id, v.s, v.e, v.title, [v.place?.name, v.place?.address].filter(Boolean).join(', '), [v.resTime && `Reservation: ${v.resTime}`, v.details?.booking && `Booking: ${v.details.booking}`].filter(Boolean).join('\n'), v.plan === 'booked' ? 30 : 0)
+  L.push('END:VCALENDAR')
+  return L.map(fold).join('\r\n')
+}
+async function exportCalendar(model) {
+  const text = buildIcs(model)
+  const file = new File([text], 'winter-route.ics', { type: 'text/calendar' })
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Winter Route' }); return }
+  } catch (e) { if (e && e.name === 'AbortError') return }
+  const url = URL.createObjectURL(file)
+  const a = Object.assign(document.createElement('a'), { href: url, download: 'winter-route.ics' })
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  S.showToast('Calendar file saved. Open it to add the events.')
+}
+export function statusText(app) {
+  const { st, T } = app
+  const n = st.now || {}, e = n.entry
+  const at = timeOf(T)
+  if (n.kind === 'journey') return `${at}: on the ${modeWord(e.mode).toLowerCase()} from ${e.from?.name} to ${e.to?.name}, ${Math.floor(n.pct * 100)}% of the way.${n.nextStop ? ` Next stop ${n.nextStop.name} at ${timeOf(n.nextStop.arrMs)}.` : ''} Due in ${e.to?.name} at ${timeOf(n.estArrMs)}.`
+  if (n.kind === 'transfer' || n.kind === 'departure') return `${at}: at ${n.board.place.name}, waiting for the ${timeOf(e.s)} ${modeWord(e.mode).toLowerCase()} to ${e.to?.name}.`
+  if (n.kind === 'port') return `${at}: ashore in ${n.stop.name}. The ship sails at ${timeOf(n.depMs)}.`
+  if (n.kind === 'visit') return `${at}: ${e.title}${e.place?.name && e.place.name !== e.title ? ` (${e.place.name})` : ''} until ${timeOf(e.e)}.`
+  if (n.kind === 'arrived') return `${at}: arrived in ${n.place?.name}.`
+  if (n.kind === 'pretrip') return `We leave in ${fmtCountdown(n.inMs)}: ${e.from?.name} ${fmtDate(e.date)} at ${timeOf(e.s)}.`
+  if (n.kind === 'posttrip') return 'We are back home.'
+  if (n.kind === 'free') return `${at}: free time${n.last?.place?.name ? ` in ${n.last.place.name}` : ''}.${n.nextItem ? ` Next: ${n.nextItem.title}, ${timeOf(n.nextItem.s)}.` : ''}`
+  return ''
+}
+async function shareStatus(app) {
+  const text = statusText(app)
+  if (!text) return S.showToast('Nothing planned to share yet.')
+  try { if (navigator.share) { await navigator.share({ text }); return } } catch (e) { if (e && e.name === 'AbortError') return }
+  copy(text, 'Message')
+}
+
+/** The row of extras on the More page. */
+export function ExtrasBlock({ app }) {
+  const n = S.all('expense').length
+  return html`<section class="block">
+    <h3 class="sec">Handy</h3>
+    <div class="tiles">
+      <button class="tile" onClick=${() => app.open({ type: 'wallet' })}><${Icon} name="wallet" size=${22} /><b>Bookings and search</b><small>References, seats, cabins, tickets</small></button>
+      <button class="tile" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${22} /><b>Costs</b><small>${n ? `${n} saved · who owes whom` : 'Who paid, who owes whom'}</small></button>
+      <button class="tile" onClick=${() => shareStatus(app)}><${Icon} name="share" size=${22} /><b>Send where we are</b><small>A short message from the timetable</small></button>
+      <button class="tile" onClick=${() => exportCalendar(app.model)}><${Icon} name="calendar" size=${22} /><b>Add to calendar</b><small>Departures with a reminder</small></button>
+    </div>
+  </section>`
+}

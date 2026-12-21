@@ -5,6 +5,7 @@ import { timeOf, fmtDur, fmtDate, weekday, dateOf, isTime, isDate, toMs, localOf
 import { checkFit, suggestStart, shoreInfo, issuesFor, hasCoords, sequence } from './engine.js'
 import { planMove, DURATIONS, addMinutes } from './logic.js'
 import * as S from './store.js'
+import { Safe, Scenery, Live, SeaState } from './views-extra.js'
 
 const clean = o => { const out = {}; for (const [k, v] of Object.entries(o)) if (v !== '' && v !== null && v !== undefined && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) out[k] = v; return out }
 const dayLabel = d => `${weekday(d, true)} ${fmtDate(d)}`
@@ -401,6 +402,7 @@ export function EntryDetail({ app, id, onClose }) {
         <span class="t">${i === 0 ? timeOf(e.s) : timeOf(s.arrMs)}${i > 0 && i < e.stops.length - 1 && s.depMs > s.arrMs ? `–${timeOf(s.depMs)}` : ''}</span>
         <span>${s.name}${s.quay ? html` <i>${s.quay}</i>` : ''}${s.plat ? html` <i>track ${s.plat}</i>` : ''}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}${dateOf(s.arrMs) !== dateOf(e.s) && i > 0 ? html` <i>${fmtDate(dateOf(s.arrMs)).slice(0, 5)}</i>` : ''}</span></li>`)}</ol>`}
     </section>`}
+    ${e.type === 'transport' && e.s !== null && html`<${Safe}><${Live} app=${app} e=${e} /><//><${Safe}><${SeaState} app=${app} j=${e} /><//><${Safe}><${Scenery} app=${app} e=${e} /><//>`}
     ${e.type === 'transport' && html`<section class="detail-sec source">
       <h3>Route on the map</h3>
       ${route ? html`<p><span class=${`q ${route.quality}`}>${quality(route)}</span> ${route.km} km. ${route.src}.</p>${route.note && html`<p>${route.note}</p>`}`
