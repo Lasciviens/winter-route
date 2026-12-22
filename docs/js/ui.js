@@ -113,23 +113,23 @@ export const FOOD_CATS = new Set(['restaurant', 'cafe', 'meal'])
 // A picture for what a place is, read from its name: a church looks like a church.
 const KINDS = [
   [/pepperkake|gingerbread/, 'gift'],
-  [/fisk|fish|akvari|aquarium|atlanterhavsparken/, 'fish'],
+  [/fisk|fish|akvari|aquarium/, 'fish'],
   [/market|marked|mathall|torget\b/, 'market'],
-  [/kirk|church|cathedral|domen|chapel|kloster/, 'church'],
+  [/kirk|church|cathedral|domen\b|chapel|kloster/, 'church'],
   [/\bbro\b|\bbru\b|brua\b|bridge|bybro/, 'bridge'],
-  [/nouveau|streets|kvartal|vågsbunnen|skostredet|bakklandet|old town/, 'house'],
-  [/kunst|\bart\b|gallery|galleri|kode\b|pomo|kube\b/, 'art'],
-  [/museum|museet|regalia|erkebisp|palace|rockheim|ringve|jugendstil|sverresborg|vilvite|troldhaugen/, 'museum'],
-  [/fløibanen|funicular|ulriken|cable|gondol/, 'cablecar'],
-  [/festning|fortress|bergenhus|kristiansten|håkonshall|rosenkrantz|\bfort\b/, 'fortress'],
-  [/viewpoint|aksla|fjellstua|utsikt|fløyen|byrampen|storhaugen|skomakerdiket|stoltzekleiven|bymarka|ladestien/, 'viewpoint'],
-  [/\bfyr\b|lighthouse|molja/, 'lighthouse'],
-  [/tram|trikk|gråkall/, 'tram'],
+  [/nouveau|streets|kvartal|old town|gamlebyen/, 'house'],
+  [/kunst|\bart\b|gallery|galleri/, 'art'],
+  [/museum|museet|regalia|palace/, 'museum'],
+  [/funicular|cable ?car|gondol|taubane/, 'cablecar'],
+  [/festning|fortress|\bfort\b|castle|slott/, 'fortress'],
+  [/viewpoint|utsikt|fjellstu/, 'viewpoint'],
+  [/\bfyr\b|lighthouse/, 'lighthouse'],
+  [/tram|trikk/, 'tram'],
   [/tårn|tower/, 'tower'],
-  [/\bpark|parken\b|\bhage|garden|lungegårdsvann/, 'park'],
+  [/\bpark|parken\b|\bhage|garden/, 'park'],
   [/concert|konsert|music|musikk|organ/, 'music'],
-  [/sauna|badstu|pirbadet|\bspa\b/, 'wave'],
-  [/bryggen|brygge|harbour|havn\b|waterfront|sundet|quay|\bkai\b|wharf|solsiden/, 'harbour'],
+  [/sauna|badstu|\bspa\b/, 'wave'],
+  [/brygge|harbour|havn\b|waterfront|sundet\b|quay|\bkai\b|wharf/, 'harbour'],
   [/christmas|\bjul/, 'gift'],
 ]
 /** The icon for a kind of place, guessed from its name; null when the name says nothing. */
@@ -144,6 +144,7 @@ export function entryIcon(e) {
   if (e.type === 'stay') return 'stay'
   if (e.type === 'task') return 'task'
   if (e.icon && P[e.icon]) return e.icon
+  if (e.pic && P[e.pic]) return e.pic // from the place it is about
   const cat = (CATS.find(c => c.id === e.cat) || CATS[CATS.length - 1]).icon
   if (FOOD_CATS.has(e.cat) || e.cat === 'break') return cat
   return guessIcon(`${e.title || ''} ${e.place?.name || ''}`) || cat

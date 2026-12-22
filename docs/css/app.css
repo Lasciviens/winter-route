@@ -856,3 +856,5 @@ input.timein.partial { border-color: var(--warn); }
 .z-town .wr-sug { display: grid; }
 .wr-sug.r1 { border: 2px solid oklch(47% 0.18 31); color: oklch(47% 0.18 31); }
 .wr-sug.warn { opacity: 0.8; }
+.sug-town { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.sug-town + .sug-town { margin-top: 10px; }

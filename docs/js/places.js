@@ -1,27 +1,64 @@
 // Places worth a visit where the plan takes us: what visitors say about them,
-// how long they take and whether they are open on the day. Public information
-// about public places. Opening hours were looked up for particular dates and
-// can change, so every one carries its source and how sure it is.
-import { PLACES } from './places-data.js'
+// how long they take and whether they are open on the day. Opening hours were
+// looked up for particular dates and can change, so every place carries its
+// source and how sure it is. The catalogue itself is kept sealed (see below).
+import { SEALED } from './places-data.js'
 import { stateAt } from './engine.js'
 import { haversine } from './geo.js'
 import { toMs, timeOf, fmtDate, minOfDay } from './time.js'
 
-export { PLACES }
-const byId = new Map(PLACES.map(p => [p.id, p]))
-export const placeById = id => byId.get(id) || null
 const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 const pinned = p => !!p && typeof p.lat === 'number' && typeof p.lon === 'number' && isFinite(p.lat) && isFinite(p.lon)
 
-// Where each town is: the middle of its places.
-const CITY = new Map()
-for (const p of PLACES) { const c = CITY.get(p.city) || { n: 0, lat: 0, lon: 0 }; c.n++; c.lat += p.lat; c.lon += p.lon; CITY.set(p.city, c) }
-for (const c of CITY.values()) { c.lat /= c.n; c.lon /= c.n }
+/** The catalogue in use: empty until it has been unlocked (or loaded by a test). */
+export let PLACES = []
+let byId = new Map(), CITY = new Map(), matchCache = new WeakMap(), cityCache = new WeakMap()
+const listeners = new Set()
+/** Be told when the catalogue becomes available. */
+export const onPlaces = fn => { listeners.add(fn); return () => listeners.delete(fn) }
+export const placeById = id => byId.get(id) || null
+
+/** Put a catalogue in use. */
+export function loadPlaces(list) {
+  PLACES = Array.isArray(list) ? list : []
+  byId = new Map(PLACES.map(p => [p.id, p]))
+  // Where each town is: the middle of its places.
+  CITY = new Map()
+  for (const p of PLACES) { const c = CITY.get(p.city) || { n: 0, lat: 0, lon: 0 }; c.n++; c.lat += p.lat; c.lon += p.lon; CITY.set(p.city, c) }
+  for (const c of CITY.values()) { c.lat /= c.n; c.lon /= c.n }
+  matchCache = new WeakMap(); cityCache = new WeakMap()
+  for (const fn of listeners) fn()
+}
+
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0))
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
+const sha = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+/**
+ * Open the catalogue with a traveller's access code. It is stored sealed
+ * because it names the towns and days of one trip and this site is public: the
+ * key is derived from the code, which never leaves the phone. A wrong code, or
+ * a browser without the means, simply leaves the catalogue empty.
+ */
+export async function unlockPlaces(code, sealed = SEALED) {
+  try {
+    if (!code || !sealed || !sealed.data || !globalThis.crypto || !crypto.subtle) return false
+    const h = hex(await sha(String(code).toUpperCase().replace(/[^A-Z0-9]/g, '')))
+    const kek = await crypto.subtle.importKey('raw', await sha(`${sealed.salt}|${h}`), 'AES-GCM', false, ['decrypt'])
+    for (const k of sealed.keys || []) {
+      let raw
+      try { raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(k.iv) }, kek, bytes(k.wrap)) } catch { continue }
+      const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(sealed.iv) }, key, bytes(sealed.data))
+      loadPlaces(JSON.parse(new TextDecoder().decode(plain)))
+      return true
+    }
+  } catch (e) { console.warn('the places catalogue stays closed', e) }
+  return false
+}
 
 /** The words used for a priority. */
 export const RANKS = { 1: 'Top pick', 2: 'Worth it', 3: 'If there is time' }
 
-const matchCache = new WeakMap()
 /** The catalogue place a plan item is about, if any: by reference, by its title, or by standing on the same spot. */
 export function placeFor(e) {
   if (!e || e.type !== 'visit') return null
@@ -53,8 +90,8 @@ export function openOn(p, date) {
   const v = p && p.open ? p.open[String(date).slice(5)] : null
   if (!v) return null
   const [s, h] = v
-  const text = s === 'open' ? (h ? `Open ${h}` : 'Open') : s === 'limited' ? (h ? `Reduced hours ${h}` : 'Partly open') : s === 'closed' ? 'Closed' : s === 'always' ? 'Always accessible' : 'Opening not confirmed'
-  const hedge = s === 'always' || s === 'unknown' ? '' : p.year && p.year < 2026 ? `last year's hours` : p.conf === 'low' ? 'not confirmed' : ''
+  const text = s === 'open' ? (h ? `Open ${h}` : 'Open') : s === 'limited' ? (h ? `Limited: ${h}` : 'Partly open') : s === 'closed' ? 'Closed' : s === 'always' ? 'Always accessible' : 'Opening not confirmed'
+  const hedge = s === 'always' || s === 'unknown' ? '' : p.year && p.year < +String(date).slice(0, 4) ? `last year's hours` : p.conf === 'low' ? 'not confirmed' : ''
   return { s, h: h || '', text, hedge, tone: s === 'closed' ? 'bad' : s === 'unknown' || s === 'limited' ? 'warn' : 'ok', ranges: ranges(h) }
 }
 
@@ -73,7 +110,6 @@ export function openIssue(e) {
   return null
 }
 
-const cityCache = new WeakMap()
 const STEP = 5
 /** The towns the plan puts us in on a date while we are not travelling: [{ city, min, spans: [[fromMs, toMs]…] }]. */
 export function citiesOn(model, date) {
@@ -101,10 +137,11 @@ export function citiesOn(model, date) {
   return list
 }
 
-const ORDER = { open: 0, always: 0, limited: 1, unknown: 2, closed: 3 }
+const ORDER = { open: 0, always: 0, limited: 0, unknown: 1, closed: 2 }
 /**
  * What to offer on a date: places in the towns we are in that day that are not
- * in that day's plan yet. Open ones first, then by priority. A place whose
+ * in that day's plan yet. What is possible comes first, by priority; then what
+ * could not be confirmed; then what is closed. A place whose
  * hours fall only while we are away from that town is marked `missed`.
  */
 export function suggestionsFor(model, date) {

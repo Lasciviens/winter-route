@@ -2,15 +2,15 @@
 // the priority banner, and the review of the trip: what we did, day by day.
 import { html, useMemo, useState } from '../vendor/preact-htm.js'
 import { Icon, entryIcon, guessIcon, isDone, catLabel, CATS } from './ui.js'
-import { timeOf, fmtDate, fmtDur, weekday, dateOf, toMs, addDays } from './time.js'
+import { timeOf, fmtDate, fmtDur, weekday } from './time.js'
 import { hasCoords } from './engine.js'
-import { PLACES, RANKS, placeById, placeFor, openOn, openIssue, suggestionsFor, openDates } from './places.js'
+import { RANKS, placeById, placeFor, openOn, openIssue, suggestionsFor, openDates } from './places.js'
 import * as S from './store.js'
 
 const dm = d => fmtDate(d).slice(0, 5)
 const catIcon = cat => (CATS.find(c => c.id === cat) || CATS[CATS.length - 1]).icon
 /** The picture for a catalogue place. */
-export const placeIcon = p => p.icon || (p.cat === 'restaurant' || p.cat === 'cafe' ? catIcon(p.cat) : guessIcon(`${p.n} ${p.what || ''}`) || catIcon(p.cat))
+export const placeIcon = p => p.icon || (p.cat === 'restaurant' || p.cat === 'cafe' ? catIcon(p.cat) : guessIcon(p.n) || catIcon(p.cat))
 /** The priority of a plan item: set on it, or taken from the place it is about. */
 export const rankOf = e => (e ? e.rank || (e.priority ? 1 : null) || placeFor(e)?.pr || null : null)
 
@@ -48,35 +48,54 @@ function addToPlan(app, p, date) {
   return id
 }
 
-/** In the day's list: what is worth doing where the plan puts us today, and whether it is open. */
+function Card({ app, s, date }) {
+  const p = s.place, off = s.missed || s.open.s === 'closed'
+  return html`<li class=${`sug ${off ? 'off' : ''}`}>
+    <span class=${`sug-ic r${p.pr}`}><${Icon} name=${placeIcon(p)} size=${19} /></span>
+    <div class="sug-main">
+      <button class="sug-hit" onClick=${() => app.open({ type: 'place', pid: p.id, date })}>
+        <span class="row-title">${p.n}</span>
+        <span class="sug-meta"><${Rank} n=${p.pr} small=${true} /><${OpenChip} o=${s.open} missed=${s.missed} /></span>
+        <span class="row-sub">${[`about ${fmtDur(p.dur)}`, p.indoor ? 'indoors' : 'outdoors', p.cost].filter(Boolean).join(' · ')}</span>
+        <span class="sug-what">${p.what}</span>
+      </button>
+      <div class="btnrow">
+        <button class="btn small ghost" onClick=${() => app.open({ type: 'place', pid: p.id, date })}><${Icon} name="info" size=${15} />Details</button>
+        ${!off && html`<button class="btn small" onClick=${() => addToPlan(app, p, date)}><${Icon} name="plus" size=${15} />Add to ${dm(date)}</button>`}
+      </div>
+      ${s.otherDays.length > 0 && html`<p class="mute small">Already in the plan on ${s.otherDays.map(dm).join(', ')}.</p>`}
+    </div>
+  </li>`
+}
+function Group({ app, list, date, first }) {
+  const [all, setAll] = useState(false)
+  const good = list.filter(s => !s.missed && s.open.s !== 'closed'), shut = list.length - good.length
+  const shown = all ? list : good.slice(0, first)
+  return html`<ul>${shown.map(s => html`<${Card} key=${s.place.id} app=${app} s=${s} date=${date} />`)}</ul>
+    ${!all && list.length > shown.length && html`<button class="disclose" onClick=${() => setAll(true)}><${Icon} name="down" size=${16} />${[good.length > shown.length ? `${good.length - shown.length} more` : '', shut ? `${shut} closed or not possible that day` : ''].filter(Boolean).join(' · ')}</button>`}`
+}
+const isFood = s => s.place.cat === 'restaurant' || s.place.cat === 'cafe'
+const possible = l => l.filter(s => !s.missed && s.open.s !== 'closed').length
+/** In the day's list: what is worth doing where the plan puts us that day, whether it is open, and where to eat. */
 export function Suggestions({ app }) {
   const { model, date } = app
-  const list = useMemo(() => suggestionsFor(model, date), [model, date])
-  const [all, setAll] = useState(false)
+  const list = useMemo(() => suggestionsFor(model, date), [model, date, app.pv])
   if (!list.length) return null
-  const good = list.filter(s => !s.missed && s.open.s !== 'closed'), shut = list.filter(s => s.missed || s.open.s === 'closed')
-  const shown = all ? list : good.slice(0, 4)
-  const cities = [...new Set(list.map(s => s.place.city))]
+  // One block per town, in the order we are there (a town we return to in the evening comes last).
+  const towns = [...new Map(list.map(s => [s.place.city, s.window])).values()]
+    .map(w => ({ ...w, at: [...w.spans].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0][0] })).sort((a, b) => a.at - b.at)
   return html`<section class="suggest">
-    <h3 class="sec">Worth doing in ${cities.join(' and ')} <span class="count">${good.length} open</span></h3>
     <p class="sec-hint">Ranked from what visitors say afterwards. Opening was looked up for ${dm(date)}: check the door before relying on it.</p>
-    <ul>${shown.map(s => { const p = s.place; const off = s.missed || s.open.s === 'closed'; return html`<li key=${p.id} class=${`sug ${off ? 'off' : ''}`}>
-      <span class=${`sug-ic r${p.pr}`}><${Icon} name=${placeIcon(p)} size=${19} /></span>
-      <div class="sug-main">
-        <button class="sug-hit" onClick=${() => app.open({ type: 'place', pid: p.id, date })}>
-          <span class="row-title">${p.n}</span>
-          <span class="sug-meta"><${Rank} n=${p.pr} small=${true} /><${OpenChip} o=${s.open} missed=${s.missed} /></span>
-          <span class="row-sub">${[`about ${fmtDur(p.dur)}`, p.indoor ? 'indoors' : 'outdoors', p.cost].filter(Boolean).join(' · ')}</span>
-          <span class="sug-what">${p.what}</span>
-        </button>
-        <div class="btnrow">
-          <button class="btn small ghost" onClick=${() => app.open({ type: 'place', pid: p.id, date })}><${Icon} name="info" size=${15} />Details</button>
-          ${!off && html`<button class="btn small" onClick=${() => addToPlan(app, p, date)}><${Icon} name="plus" size=${15} />Add to ${dm(date)}</button>`}
-        </div>
-        ${s.otherDays.length > 0 && html`<p class="mute small">Already in the plan on ${s.otherDays.map(dm).join(', ')}.</p>`}
-      </div>
-    </li>` })}</ul>
-    ${!all && list.length > shown.length && html`<button class="disclose" onClick=${() => setAll(true)}><${Icon} name="down" size=${16} />${good.length > shown.length ? `${good.length - shown.length} more` : ''}${good.length > shown.length && shut.length ? ' · ' : ''}${shut.length ? `${shut.length} closed or not possible that day` : ''}</button>`}
+    ${towns.map(t => {
+      const mine = list.filter(s => s.place.city === t.city)
+      const brief = t.min < 180
+      const sights = brief ? mine : mine.filter(s => !isFood(s)), food = brief ? [] : mine.filter(isFood)
+      return html`<div key=${t.city + date} class="sug-town">
+        ${sights.length > 0 && html`<h3 class="sec">${brief ? `In ${t.city}` : `Worth doing in ${t.city}`} <span class="count">${brief ? `about ${fmtDur(t.min)} there, ${timeOf(t.at)}–${timeOf(t.at + t.min * 60000)}` : `${possible(sights)} possible that day`}</span></h3>
+          <${Group} app=${app} list=${sights} date=${date} first=${brief ? 3 : 4} />`}
+        ${food.length > 0 && html`<h3 class="sec">Food and somewhere warm in ${t.city} <span class="count">${possible(food)} possible</span></h3>
+          <${Group} app=${app} list=${food} date=${date} first=${2} />`}
+      </div>` })}
   </section>`
 }
 
@@ -97,7 +116,7 @@ function Facts({ p, date, year }) {
       <h3>Open on our days</h3>
       <ul class="opendays">${dates.map(d => { const o = openOn(p, d); return html`<li key=${d} class=${d === date ? 'on' : ''}><span>${weekday(d, true)} ${dm(d)}</span><${OpenChip} o=${o} /></li>` })}</ul>
       ${p.openNote && html`<p>${p.openNote}</p>`}
-      <p class="field-hint">${p.src ? `Source: ${p.src}. ` : ''}${p.year && p.year < 2026 ? `These are the hours published for ${p.year}; this year's were not found. ` : ''}${p.conf === 'high' ? 'Taken from the place itself for these dates.' : p.conf === 'medium' ? 'From the usual pattern or an indirect source: check before going.' : 'Not confirmed: check before going.'}</p>
+      <p class="field-hint">${p.src ? `Source: ${p.src}. ` : ''}${p.year && p.year < +year ? `These are the hours published for ${p.year}; this year's were not found. ` : ''}${p.conf === 'high' ? 'Taken from the place itself for these dates.' : p.conf === 'medium' ? 'From the usual pattern or an indirect source: check before going.' : 'Not confirmed: check before going.'}</p>
     </section>`}`
 }
 

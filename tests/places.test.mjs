@@ -1,30 +1,102 @@
-// Places on offer, opening on the day, the planned-means-done rule and icons.
-// The catalogue is checked for shape; the logic runs on an invented plan placed
-// at whatever town the catalogue lists first.
+// Places on offer, opening on the day, the sealed catalogue, the
+// planned-means-done rule and icons. Invented places in an invented town.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import { buildModel, didIt } from '../docs/js/engine.js'
-import { PLACES, placeFor, openOn, openIssue, citiesOn, suggestionsFor } from '../docs/js/places.js'
+import * as P from '../docs/js/places.js'
+import { SEALED } from '../docs/js/places-data.js'
+import { seal, tidy } from '../tools/build-places.mjs'
 import { guessIcon, entryIcon, isDone } from '../docs/js/ui.js'
 import { toMs } from '../docs/js/time.js'
 
-test('every place in the catalogue is complete', () => {
-  const ids = new Set()
-  for (const p of PLACES) {
-    assert.match(p.id, /^[a-z0-9-]+$/); assert.ok(!ids.has(p.id), `duplicate ${p.id}`); ids.add(p.id)
-    assert.ok(p.n && p.city && p.what, `${p.id}: name, town and description`)
-    assert.ok([1, 2, 3].includes(p.pr), `${p.id}: priority`)
-    assert.ok(p.dur >= 5 && p.dur <= 480, `${p.id}: duration`)
-    assert.ok(isFinite(p.lat) && isFinite(p.lon), `${p.id}: position`)
-    assert.ok(Object.keys(p.open).length > 0, `${p.id}: opening`)
-    for (const [k, v] of Object.entries(p.open)) {
-      assert.match(k, /^\d\d-\d\d$/)
-      assert.ok(['open', 'limited', 'closed', 'always', 'unknown'].includes(v[0]), `${p.id} ${k}: ${v[0]}`)
-      if (v[1]) assert.match(v[1], /^\d{2}:\d{2}–\d{2}:\d{2}/, `${p.id} ${k}: hours "${v[1]}"`)
-      const o = openOn(p, `2031-${k}`)
-      assert.ok(o && o.text, `${p.id} ${k}: readable`)
-    }
-  }
+const TOWN = [
+  { id: 'x-tower', n: 'Old Tower', city: 'Xby', lat: 61.5, lon: 9.5, cat: 'attraction', pr: 1, dur: 60, what: 'A tower.', indoor: false, aka: 'The tower', open: { '03-02': ['open', '10:00–16:00'], '03-03': ['closed', ''] }, src: 'tower.example', year: 2031, conf: 'high' },
+  { id: 'x-museum', n: 'Town Museum', city: 'Xby', lat: 61.502, lon: 9.503, cat: 'attraction', pr: 2, dur: 90, what: 'A museum.', indoor: true, open: { '03-02': ['open', '11:00–15:00'], '03-03': ['open', '11:00–15:00'] }, year: 2030, conf: 'medium' },
+  { id: 'x-park', n: 'River Park', city: 'Xby', lat: 61.498, lon: 9.498, cat: 'walk', pr: 3, dur: 30, what: 'A park.', indoor: false, open: { '03-02': ['always', ''], '03-03': ['always', ''] }, year: 2031, conf: 'high' },
+  { id: 'x-cafe', n: 'Corner Café', city: 'Xby', lat: 61.501, lon: 9.501, cat: 'cafe', pr: 2, dur: 30, what: 'Coffee.', indoor: true, open: { '03-02': ['unknown', ''], '03-03': ['limited', '09:00–12:00'] }, year: 2031, conf: 'low' },
+  { id: 'y-kiosk', n: 'Platform Kiosk', city: 'Yvik', lat: 62.5, lon: 8.0, cat: 'cafe', pr: 2, dur: 10, what: 'A kiosk.', indoor: true, open: { '03-02': ['open', '06:00–20:00'] }, year: 2031, conf: 'high' },
+  { id: 'y-hall', n: 'Great Hall', city: 'Yvik', lat: 62.501, lon: 8.001, cat: 'attraction', pr: 1, dur: 90, what: 'A hall.', indoor: true, open: { '03-02': ['open', '06:00–20:00'] }, year: 2031, conf: 'high' },
+]
+// A day that changes trains in Yvik for 40 minutes, then stays in Xby from 09:00 until an evening train.
+const far = { name: 'Far', lat: 63.9, lon: 9.5 }
+const xby = { name: 'Xby', lat: 61.5005, lon: 9.5005 }, yvik = { name: 'Yvik', lat: 62.5, lon: 8.0 }
+const docs = [
+  { id: 'j1', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'Far → Yvik', dep: '2031-03-02T06:00', arr: '2031-03-02T07:00', from: far, to: yvik } },
+  { id: 'j2', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'Yvik → Xby', dep: '2031-03-02T07:40', arr: '2031-03-02T09:00', from: yvik, to: xby } },
+  { id: 'j3', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'Xby → Far', dep: '2031-03-02T19:00', arr: '2031-03-02T21:00', from: xby, to: far } },
+  { id: 'v1', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: 'The tower', date: '2031-03-02', start: '16:30', dur: 60, place: { name: 'Tower hill', lat: 61.5001, lon: 9.5001 } } },
+  { id: 'v2', kind: 'entry', data: { type: 'visit', cat: 'walk', title: 'A stroll', date: '2031-03-02', place: { name: 'Somewhere', lat: 61.502, lon: 9.503 } } },
+].map(d => ({ ...d, rev: 1 }))
+
+test('places are offered for the town and the day, and what is planned is recognised', () => {
+  P.loadPlaces(TOWN)
+  const model = buildModel(docs)
+  const cities = P.citiesOn(model, '2031-03-02')
+  assert.deepEqual(cities.map(c => c.city).sort(), ['Xby', 'Yvik'])
+  assert.equal(cities.find(c => c.city === 'Yvik').min, 40, 'the change of trains')
+  assert.ok(cities.find(c => c.city === 'Xby').min >= 590, 'from the arrival to the evening train')
+  assert.equal(P.placeFor(model.byId.get('v1')).id, 'x-tower', 'recognised by its other title')
+  assert.equal(P.placeFor(model.byId.get('v2')), null, 'a walk that passes a place is not a visit to it')
+  const offered = P.suggestionsFor(model, '2031-03-02')
+  const ids = offered.map(s => s.place.id)
+  assert.ok(!ids.includes('x-tower'), 'what is already planned that day is not offered again')
+  assert.ok(ids.includes('y-kiosk') && !ids.includes('y-hall'), 'during a short change only what fits inside it')
+  assert.deepEqual(ids.filter(i => i.startsWith('x-')), ['x-museum', 'x-park', 'x-cafe'], 'open first by priority, unconfirmed last')
+  assert.deepEqual(P.suggestionsFor(model, '2031-03-05'), [], 'no word on a date: nothing is offered')
+  // planned 16:30–17:30, but the tower closes at 16:00
+  const issue = P.openIssue(model.byId.get('v1'))
+  assert.equal(issue.level, 'warn'); assert.match(issue.msg, /10:00–16:00/)
+  assert.equal(P.openIssue({ type: 'visit', ref: 'x-tower', date: '2031-03-03', s: null }).level, 'bad', 'closed that day')
+  assert.equal(P.openIssue({ type: 'visit', ref: 'x-park', date: '2031-03-03', s: null }), null)
+  assert.equal(P.openOn(TOWN[1], '2031-03-02').hedge, `last year's hours`)
+  assert.equal(P.openOn(TOWN[0], '2031-03-09'), null)
+})
+
+test('a place open only while we are elsewhere is marked as missed', () => {
+  P.loadPlaces(TOWN)
+  // in Xby only from 17:00: the museum (11:00–15:00) cannot be reached, the park can
+  const late = [
+    { id: 'a', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'In', dep: '2031-03-03T15:00', arr: '2031-03-03T17:00', from: far, to: xby } },
+    { id: 'b', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'Out', dep: '2031-03-04T08:00', arr: '2031-03-04T10:00', from: xby, to: far } },
+  ].map(d => ({ ...d, rev: 1 }))
+  const offered = P.suggestionsFor(buildModel(late), '2031-03-03')
+  const by = Object.fromEntries(offered.map(s => [s.place.id, s]))
+  assert.equal(by['x-museum'].missed, true); assert.equal(by['x-park'].missed, false)
+  assert.equal(offered[0].place.id, 'x-park', 'what is possible comes first')
+  assert.equal(by['x-tower'].open.s, 'closed')
+})
+
+test('the catalogue is sealed and opens only with an access code', async () => {
+  const code = 'ABCD-EFGH-JKLM-NPQR-2345'
+  const hash = crypto.createHash('sha256').update(code.replace(/[^A-Z0-9]/g, '')).digest('hex')
+  const sealed = seal(TOWN, [crypto.createHash('sha256').update('SOMEONEELSESCODE0000').digest('hex'), hash])
+  assert.ok(!JSON.stringify(sealed).includes('Xby') && !JSON.stringify(sealed).includes('Tower'), 'nothing readable in what is published')
+  P.loadPlaces([])
+  assert.equal(await P.unlockPlaces('WRONG-CODE-WRONG-CODE', sealed), false); assert.equal(P.PLACES.length, 0)
+  let told = 0; const off = P.onPlaces(() => told++)
+  assert.equal(await P.unlockPlaces('abcd efgh-jklm npqr 2345', sealed), true, 'spaces, dashes and case do not matter')
+  off()
+  assert.equal(P.PLACES.length, TOWN.length); assert.equal(P.placeById('x-park').n, 'River Park'); assert.equal(told, 1)
+  assert.equal(await P.unlockPlaces('', sealed), false); assert.equal(await P.unlockPlaces(code, null), false)
+  // what ships with the app
+  if (SEALED) { assert.equal(SEALED.v, 1); assert.ok(SEALED.data.length > 100 && SEALED.keys.length >= 1 && SEALED.iv && SEALED.salt); assert.doesNotMatch(SEALED.data, /[^A-Za-z0-9+/=]/) }
+})
+
+test('research notes are checked before they are sealed', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wr-')), 'n.json')
+  fs.writeFileSync(f, JSON.stringify([
+    { id: 'ok-one', n: 'Fine', city: 'Xby', lat: 61.5, lon: 9.5, cat: 'walk', pr: 2, dur: 20, what: 'Fine.', open: { '03-02': ['open', '10.00-16.00'] }, inPlan: 'A title' },
+    { id: 'Bad Id', n: 'x', city: 'Xby', lat: 61, lon: 9, pr: 1, what: 'x', open: { '03-02': ['open', ''] } },
+    { id: 'no-open', n: 'x', city: 'Xby', lat: 61, lon: 9, pr: 1, what: 'x', open: {} },
+    { id: 'bad-status', n: 'x', city: 'Xby', lat: 61, lon: 9, pr: 1, what: 'x', open: { '03-02': ['maybe', ''] } },
+    { id: 'ok-one', n: 'Again', city: 'Xby', lat: 61.5, lon: 9.5, pr: 2, what: 'Dup.', open: { '03-02': ['always', ''] } },
+  ]))
+  const { places, bad } = tidy([f])
+  assert.equal(places.length, 1); assert.ok(bad.length >= 4, 'each faulty entry is reported')
+  assert.deepEqual(places[0].open['03-02'], ['open', '10:00–16:00'], 'hours are written one way')
+  assert.equal(places[0].aka, 'A title')
 })
 
 test('planned things count as done once their time has passed', () => {
@@ -46,7 +118,7 @@ test('planned things count as done once their time has passed', () => {
   assert.equal(isDone({ status: 'planned', did: true }), true); assert.equal(isDone({ status: 'planned' }), false)
 })
 
-test('a place gets a picture from its name', () => {
+test('a place gets a picture from its name, or from the place it is about', () => {
   assert.equal(guessIcon('St Mary church'), 'church'); assert.equal(guessIcon('Old Town Bridge'), 'bridge')
   assert.equal(guessIcon('Maritime museum'), 'museum'); assert.equal(guessIcon('Harbour viewpoint'), 'viewpoint')
   assert.equal(guessIcon('Christmas market'), 'market'); assert.equal(guessIcon('Lunch'), null)
@@ -54,29 +126,5 @@ test('a place gets a picture from its name', () => {
   assert.equal(entryIcon({ type: 'visit', cat: 'attraction', title: 'Something else' }), 'attraction')
   assert.equal(entryIcon({ type: 'visit', cat: 'meal', title: 'Lunch by the church' }), 'meal', 'a meal stays a meal')
   assert.equal(entryIcon({ type: 'visit', cat: 'attraction', title: 'X', icon: 'tram' }), 'tram', 'a saved icon wins')
-})
-
-test('places are offered for the town and the day, and what is planned is matched', { skip: PLACES.length < 3 }, () => {
-  const town = PLACES[0].city
-  const here = PLACES.filter(p => p.city === town)
-  const key = Object.keys(here[0].open)[0], date = `2031-${key}`
-  const a = here[0], spot = { name: 'Rooms', lat: a.lat + 0.004, lon: a.lon + 0.004 }
-  const docs = [
-    { id: 'arrive', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'In', dep: `${date}T06:00`, arr: `${date}T07:00`, from: { name: 'Far', lat: a.lat + 2, lon: a.lon }, to: spot } },
-    { id: 'leave', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'Out', dep: `${date}T22:00`, arr: `${date}T23:00`, from: spot, to: { name: 'Far', lat: a.lat + 2, lon: a.lon } } },
-    { id: 'v', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: a.aka || a.n, date, place: { name: a.n, lat: a.lat, lon: a.lon } } },
-  ].map(d => ({ ...d, rev: 1 }))
-  const model = buildModel(docs)
-  const cities = citiesOn(model, date)
-  assert.equal(cities.length, 1); assert.equal(cities[0].city, town)
-  assert.ok(cities[0].min >= 14 * 60, `in town from the arrival to the departure, got ${cities[0].min} min`)
-  assert.equal(placeFor(model.byId.get('v')), a, 'the planned visit is recognised as the catalogue place')
-  const offered = suggestionsFor(model, date)
-  assert.ok(!offered.some(s => s.place.id === a.id), 'what is already planned that day is not offered again')
-  assert.ok(offered.every(s => s.place.city === town && s.open))
-  const rank = s => (s.missed ? 3 : { open: 0, always: 0, limited: 1, unknown: 2, closed: 3 }[s.open.s])
-  for (let i = 1; i < offered.length; i++) assert.ok(rank(offered[i - 1]) <= rank(offered[i]), 'open places come first')
-  assert.deepEqual(suggestionsFor(model, '2031-07-01'), [], 'no word on a date: nothing is offered')
-  const shut = here.find(p => Object.values(p.open).some(v => v[0] === 'closed'))
-  if (shut) { const k = Object.entries(shut.open).find(([, v]) => v[0] === 'closed')[0]; assert.equal(openIssue({ type: 'visit', ref: shut.id, date: `2031-${k}`, s: null }).level, 'bad') }
+  assert.equal(entryIcon({ type: 'visit', cat: 'attraction', title: 'X', pic: 'tower' }), 'tower')
 })

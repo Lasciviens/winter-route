@@ -599,7 +599,7 @@ export function mapData(model, date, T) {
     if (!ll || e.status === 'skipped' || e.status === 'cancelled') continue
     const onDay = e.type === 'stay' ? (e.from <= date && date <= e.to) : e.date === date
     if (!onDay && (e.type === 'stay' || e.date || (e.forDate && e.forDate !== date))) continue
-    places.push({ entryId: e.id, name: e.place.name || e.title, title: e.title, lon: ll[0], lat: ll[1], cat: e.type === 'stay' ? 'stay' : e.cat || 'custom', idea: !e.date && e.type !== 'stay', status: e.status, did: e.did === true, icon: e.icon || null, rank: e.rank || (e.priority ? 1 : null), timed: e.s !== null, time: e.s !== null ? timeOf(e.s) : null })
+    places.push({ entryId: e.id, name: e.place.name || e.title, title: e.title, lon: ll[0], lat: ll[1], cat: e.type === 'stay' ? 'stay' : e.cat || 'custom', idea: !e.date && e.type !== 'stay', status: e.status, did: e.did === true, icon: e.icon || e.pic || null, rank: e.rank || (e.priority ? 1 : null), timed: e.s !== null, time: e.s !== null ? timeOf(e.s) : null })
   }
   // The places we travel between (for named city markers) and one badge per journey.
   const hubs = []

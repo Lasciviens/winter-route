@@ -8,7 +8,7 @@ import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountd
 import { bagCount } from './logic.js'
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
-import { suggestionsFor, placeById } from './places.js'
+import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces } from './places.js'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -93,13 +93,17 @@ function App() {
   const setAwake = on => { setAwakeRaw(on); lsSet('wr.awake', on ? '1' : '0') }
 
   const model = useMemo(() => buildModel(S.store.docs.values()), [S.store.version])
+  // The catalogue of places opens with the access code once we are signed in.
+  const [pv, bumpPlaces] = useReducer(n => n + 1, 0)
+  useEffect(() => onPlaces(bumpPlaces), [])
+  useEffect(() => { if (S.store.signedIn) unlockPlaces(S.code()) }, [S.store.signedIn])
   // What is in the plan counts as done once its time has passed (by the real clock, not a preview).
-  for (const e of model.entries) e.did = didIt(e, now)
+  for (const e of model.entries) { e.did = didIt(e, now); if (e.type === 'visit') { const p = placeFor(e); e.pic = p ? placeIcon(p) : null } }
   const date = view.follow ? today : view.date
   const T = view.follow ? now : toMs(`${date}T${hm(view.min)}`)
   const st = useMemo(() => stateAt(model, T), [model, T])
   const plan = useMemo(() => dayPlan(model, date), [model, date])
-  const md = useMemo(() => mapData(model, date, T), [model, date, T])
+  const md = useMemo(() => mapData(model, date, T), [model, date, T, pv])
   const tripDates = useMemo(() => {
     const a = model.trip.prep || model.trip.start || (model.tripStart ? dateOf(model.tripStart) : today)
     const b = model.trip.end || (model.tripEnd ? dateOf(model.tripEnd) : a)
@@ -188,7 +192,7 @@ function App() {
   }, [model, date])
   const sightsNow = useMemo(() => { const nx = sights.find(x => x.ms >= T - 180000 && x.ms <= T + 45 * 60000); return sights.map(x => ({ ...x, passed: x.ms < T - 180000, next: x === nx })) }, [sights, Math.floor(T / 60000)])
   // Places worth offering on the selected day, as small pins beside the ones in the plan.
-  const suggest = useMemo(() => { try { return suggestionsFor(model, date).filter(x => !x.missed && x.open.s !== 'closed').map(x => ({ id: x.place.id, name: x.place.n, lon: x.place.lon, lat: x.place.lat, icon: placeIcon(x.place), rank: x.place.pr, tone: x.open.tone })) } catch { return [] } }, [model, date])
+  const suggest = useMemo(() => { try { return suggestionsFor(model, date).filter(x => !x.missed && x.open.s !== 'closed').map(x => ({ id: x.place.id, name: x.place.n, lon: x.place.lon, lat: x.place.lat, icon: placeIcon(x.place), rank: x.place.pr, tone: x.open.tone })) } catch { return [] } }, [model, date, pv])
   const doneSig = model.entries.reduce((n, e) => n + (e.did ? 1 : 0), 0)
   useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow, suggest }) }, [md, st, selected, sightsNow, suggest, doneSig, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
@@ -259,7 +263,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
