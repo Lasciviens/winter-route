@@ -1,12 +1,13 @@
 // Today: the card that answers "where does the plan put us, what is next and
 // how much time do we have", and the day's timeline below it.
 import { html, useEffect, useState } from '../vendor/preact-htm.js'
-import { Icon, Progress, entryIcon, modeWord, planLabel, safeUrl, appleMaps, googleMaps } from './ui.js'
+import { Icon, Progress, entryIcon, modeWord, planLabel, safeUrl, appleMaps, googleMaps, isDone } from './ui.js'
 import { timeOf, fmtDur, fmtCountdown, fmtDate, weekday, dateOf } from './time.js'
 import { timelineItems, shoreInfo, hasCoords } from './engine.js'
 import * as S from './store.js'
 import { Safe, Outlook, ComingUp, WindowList } from './views-extra.js'
 import { TomorrowCard, Journal } from './views-road.js'
+import { Suggestions, OpenLine, Rank, rankOf, openIssue } from './views-places.js'
 
 const mins = ms => Math.max(0, Math.round(ms / 60000))
 const lineName = e => [modeWord(e.mode), e.line && e.line !== modeWord(e.mode) ? e.line : ''].filter(Boolean).join(' ')
@@ -185,7 +186,8 @@ export function NowCard({ app }) {
     body = html`
       <p class="kicker"><${Icon} name="check" size=${15} />Trip complete</p>
       <h2 class="now-title">Back at ${n.place?.name}</h2>
-      <p class="now-line">The last journey ended ${fmtDate(dateOf(n.entry.e))} at ${timeOf(n.entry.e)}. The whole plan stays here: pick any date above.</p>`
+      <p class="now-line">The last journey ended ${fmtDate(dateOf(n.entry.e))} at ${timeOf(n.entry.e)}. The whole plan stays here: pick any date above.</p>
+      <button class="linkrow" onClick=${() => app.open({ type: 'review' })}><span><b>Trip review</b> · what we did, day by day</span><${Icon} name="right" size=${16} /></button>`
     showNext = false
   } else {
     body = html`<p class="kicker">No plan yet</p><h2 class="now-title">Nothing is scheduled</h2><p class="now-line">Add the first item with the + button.</p>`
@@ -254,7 +256,9 @@ function JourneyRow({ app, row, issues }) {
 function VisitRow({ app, row, issues }) {
   const e = row.entry, { T } = app
   const cur = e.active && e.s <= T && T < e.e
-  return html`<li class=${`row visit cat-${e.cat} ${cur ? 'cur' : ''} ${e.e <= T ? 'past' : ''} ${e.active ? '' : 'off'} ${e.status === 'done' ? 'done' : ''}`} data-entry=${e.id}>
+  const oi = e.active ? openIssue(e) : null
+  if (oi) issues = [...(issues || []), oi]
+  return html`<li class=${`row visit cat-${e.cat} ${cur ? 'cur' : ''} ${e.e <= T ? 'past' : ''} ${e.active ? '' : 'off'} ${isDone(e) ? 'done' : ''}`} data-entry=${e.id}>
     <div class="row-time"><b>${timeOf(e.s)}</b><span>${timeOf(e.e)}</span></div>
     <div class="row-node"><${Icon} name=${entryIcon(e)} size=${17} /></div>
     <div class="row-main">
@@ -262,7 +266,8 @@ function VisitRow({ app, row, issues }) {
         <span class="row-title">${e.title}</span>
         <span class="row-sub">${[fmtDur(e.dur), row.onboardOf ? `on board ${row.onboardOf.line || row.onboardOf.title}` : (e.place?.name && e.place.name !== e.title ? e.place.name : ''), e.resTime ? `reservation ${e.resTime}` : ''].filter(Boolean).join(' · ')}</span>
       </button>
-      <div class="row-tags"><${Badge} e=${e} />${S.isPending(e.id) && html`<span class="badge wait">not sent yet</span>`}</div>
+      <div class="row-tags"><${Rank} n=${rankOf(e)} small=${true} /><${Badge} e=${e} />${S.isPending(e.id) && html`<span class="badge wait">not sent yet</span>`}</div>
+      <${OpenLine} e=${e} />
       <${Issues} list=${issues} />
     </div>
     <button class="iconbtn quiet" aria-label=${`Move ${e.title}`} onClick=${() => app.open({ type: 'move', id: e.id })}><${Icon} name="move" size=${18} /></button>
@@ -326,17 +331,21 @@ export function Timeline({ app, plan }) {
     ${plan.untimed.length > 0 && html`<section class="untimed">
       <h3 class="sec">Any time today <span class="count">${plan.untimed.length}</span></h3>
       <p class="sec-hint">Not on the clock yet. Tap the clock to place one in a free slot.</p>
-      <ul>${plan.untimed.map(e => html`<li key=${e.id} class=${`urow cat-${e.cat} ${e.status === 'done' ? 'done' : ''} ${e.active ? '' : 'off'}`} data-entry=${e.id}>
+      <ul>${plan.untimed.map(e => { const oi = e.active && e.type === 'visit' ? openIssue(e) : null; return html`<li key=${e.id} class=${`urow cat-${e.cat} ${isDone(e) ? 'done' : ''} ${e.active ? '' : 'off'}`} data-entry=${e.id}>
         <span class="unode"><${Icon} name=${entryIcon(e)} size=${17} /></span>
         <button class="row-hit" onClick=${() => app.openEntry(e.id)}>
-          <span class="row-title">${e.title}${e.priority ? html` <span class="prio">priority</span>` : ''}</span>
-          <span class="row-sub">${[e.place?.name && e.place.name !== e.title ? e.place.name : '', e.hours ? e.hours.split('. ')[0] : ''].filter(Boolean).join(' · ') || (e.notes || '').split('. ')[0]}</span>
+          <span class="row-title">${e.title}</span>
+          <span class="row-tags"><${Rank} n=${rankOf(e)} small=${true} /><${Badge} e=${e} /></span>
+          <${OpenLine} e=${e} />
+          <span class="row-sub">${[e.place?.name && e.place.name !== e.title ? e.place.name : '', !e.ref && e.hours ? e.hours.split('. ')[0] : ''].filter(Boolean).join(' · ') || (e.notes || '').split('. ')[0]}</span>
+          ${oi && oi.level !== 'info' && html`<span class=${`row-warn ${oi.level}`}><${Icon} name="alert" size=${14} />${oi.msg}</span>`}
         </button>
-        <${Badge} e=${e} />
+        <button class="iconbtn quiet" aria-label=${`Details of ${e.title}`} onClick=${() => app.openEntry(e.id)}><${Icon} name="info" size=${18} /></button>
         <button class="iconbtn quiet" aria-label=${`Set a time for ${e.title}`} onClick=${() => app.open({ type: 'move', id: e.id, schedule: true })}><${Icon} name="clock" size=${18} /></button>
-      </li>`)}</ul>
+      </li>` })}</ul>
     </section>`}
     ${items.length === 0 && plan.untimed.length === 0 && plan.tasks.length === 0 && html`<p class="empty">Nothing is planned for ${fmtDate(app.date)}. Use + to add a visit, a meal or a journey, or pick an idea from the shortlist.</p>`}
+    <${Safe}><${Suggestions} app=${app} /><//>
     <${Tasks} app=${app} plan=${plan} />
     <${Safe}><${Journal} app=${app} /><//>
   </div>`

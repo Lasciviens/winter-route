@@ -55,6 +55,14 @@ by the server and merged on the phone field by field. If both people changed
 the same field, the other phone's value is shown and yours is kept until you
 choose. Each phone asks the server for changes every few seconds while open.
 
+## The catalogue of places
+
+`docs/js/places-data.js` holds the places offered for each day, sealed
+(AES-256-GCM). It names the towns and days of one trip, and this repository is
+public, so it opens only on a phone that holds an access code: the key is
+derived from the code on the phone. `tools/build-places.mjs` builds it from
+research notes and the stored code hashes, neither of which is kept here.
+
 ## Releasing
 
 `docs/sw.js` stores each release whole on the phone and serves it from there,
@@ -86,6 +94,7 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 | `docs/js/sun.js`, `docs/js/scenic.js` | Daylight (computed on the phone) and landmarks along a traced line, timed from the timetable |
 | `docs/js/wx.js`, `docs/js/live.js` | Optional outside data: forecast, warnings, waves, aurora index, live running information |
 | `docs/js/views-road.js`, `docs/js/offline.js` | Change feed, safety card, card for tomorrow, day notes; saving map tiles for the route, backup file |
+| `docs/js/places.js`, `places-data.js`, `views-places.js` | Places worth a visit where the plan goes, with opening on the day; the details sheet; the trip review. The data file is sealed, see above |
 | `docs/sw.js` | Offline worker: one stored release, kept map tiles |
 | `docs/js/views-extra.js` | Day outlook, bookings and search, shared costs, calendar export |
 | `sql/schema.sql` | Tables and the two access functions |

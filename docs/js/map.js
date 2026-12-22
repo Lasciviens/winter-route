@@ -41,7 +41,7 @@ export class MapController {
   constructor(el, handlers = {}) {
     this.el = el; this.h = handlers
     this.ok = false; this.loaded = false
-    this.labels = []; this.hubs = []; this.legs = []; this.places = new Map()
+    this.labels = []; this.hubs = []; this.legs = []; this.places = new Map(); this.sugs = new Map()
     this.sig = {}; this.last = null
     this.pad = { top: 70, bottom: 140, left: 30, right: 30 }
     this.userMoved = false; this.tileErrors = 0
@@ -174,7 +174,7 @@ export class MapController {
   setPickMode(on) { this.pickMode = !!on; if (this.ok) this.map.getCanvas().style.cursor = on ? 'crosshair' : '' }
   resize() { if (this.ok) this.map.resize() }
   resetNorth() { if (this.ok) this.map.easeTo({ bearing: 0, duration: 300 }) }
-  _zoomClass() { const z = this.map.getZoom(); this.el.classList.toggle('z-far', z < 6.2); this.el.classList.toggle('z-near', z >= 10.5) }
+  _zoomClass() { const z = this.map.getZoom(); this.el.classList.toggle('z-far', z < 6.2); this.el.classList.toggle('z-near', z >= 10.5); this.el.classList.toggle('z-town', z >= 11.6) }
 
   /** Draw the current data. `d` = { md, st, selectedId }. */
   update(d) {
@@ -200,6 +200,7 @@ export class MapController {
     this._hubs(md)
     this._legs(md)
     this._places(md, d.selectedId)
+    this._suggested(d.suggest)
     this._traveller(st)
     this._zoomClass()
     this._declutter()
@@ -251,22 +252,50 @@ export class MapController {
       this.labels.push({ marker: m, el: m.getElement(), lon: s.lon, lat: s.lat, prio: s.name === next ? 1.5 : s.role === 'timing' ? 5 : s.role === 'port' ? 5.5 : 7, w: Math.max(s.name.length, 6) * 6.8 + 16, hgt: 30, minZoom: s.name === next ? 7 : s.role === 'timing' ? 8.6 : 9.6, dx: 12 })
     }
   }
+  /** A short name beside a pin; the declutter pass decides which ones there is room for. */
+  _nameLabel(text, lon, lat, cls, prio, minZoom, onClick) {
+    const name = String(text || '')
+    const short = name.length > 26 ? name.slice(0, 25).trimEnd() + '…' : name
+    const m = this._marker(`<b>${esc(short)}</b>`, `wr-plabel ${cls}`, 'left', onClick)
+    m.setLngLat([lon, lat]).setOffset([19, 0]).addTo(this.map)
+    return { marker: m, el: m.getElement(), lon, lat, prio, w: short.length * 6.6 + 14, hgt: 22, minZoom, dx: 19 }
+  }
   _places(md, selectedId) {
     const keep = new Set()
     for (const p of md.places) {
       keep.add(p.entryId)
-      const sig = `${p.lon},${p.lat},${p.cat},${p.status},${p.idea},${p.time},${p.name},${selectedId === p.entryId}`
+      const sig = `${p.lon},${p.lat},${p.cat},${p.status},${p.did},${p.idea},${p.time},${p.title},${p.icon},${p.rank},${selectedId === p.entryId}`
       const cur = this.places.get(p.entryId)
       if (cur && cur.sig === sig) continue
-      if (cur) cur.marker.remove()
-      const icon = p.cat === 'stay' ? 'stay' : entryIcon({ type: 'visit', cat: p.cat })
-      const m = this._marker(`${iconSvg(icon, 15)}`, `wr-place cat-${p.cat} ${p.idea ? 'idea' : ''} ${p.status === 'done' ? 'done' : ''} ${p.timed ? 'timed' : ''} ${selectedId === p.entryId ? 'sel' : ''}`, 'center', () => this.h.onEntry?.(p.entryId))
+      if (cur) { cur.marker.remove(); cur.label.marker.remove() }
+      const icon = p.cat === 'stay' ? 'stay' : entryIcon({ type: 'visit', cat: p.cat, title: p.title, icon: p.icon, place: { name: p.name } })
+      const sel = selectedId === p.entryId, done = p.status === 'done' || p.did
+      const m = this._marker(`${iconSvg(icon, 16)}`, `wr-place cat-${p.cat} ${p.idea ? 'idea' : ''} ${done ? 'done' : ''} ${p.timed ? 'timed' : ''} ${p.rank === 1 ? 'top' : ''} ${sel ? 'sel' : ''}`, 'center', () => this.h.onEntry?.(p.entryId))
       m.getElement().title = p.title
       m.getElement().setAttribute('aria-label', p.title)
       m.setLngLat([p.lon, p.lat]).addTo(this.map)
-      this.places.set(p.entryId, { marker: m, sig })
+      const label = this._nameLabel(p.title, p.lon, p.lat, `${done ? 'done' : ''} ${p.idea ? 'idea' : ''}`, sel ? 1.2 : p.rank === 1 ? 5.6 : p.timed ? 5.8 : p.idea ? 6.9 : 6.2, p.idea ? 12.6 : 11.4, () => this.h.onEntry?.(p.entryId))
+      this.places.set(p.entryId, { marker: m, sig, label })
     }
-    for (const [id, v] of this.places) if (!keep.has(id)) { v.marker.remove(); this.places.delete(id) }
+    for (const [id, v] of this.places) if (!keep.has(id)) { v.marker.remove(); v.label.marker.remove(); this.places.delete(id) }
+  }
+  /** Places worth offering today that are not in the plan: smaller, dashed, and named when zoomed in. */
+  _suggested(list) {
+    const keep = new Set()
+    for (const p of list || []) {
+      keep.add(p.id)
+      const sig = `${p.lon},${p.lat},${p.icon},${p.rank},${p.tone},${p.name}`
+      const cur = this.sugs.get(p.id)
+      if (cur && cur.sig === sig) continue
+      if (cur) { cur.marker.remove(); cur.label.marker.remove() }
+      const m = this._marker(`${iconSvg(p.icon, 14)}`, `wr-sug r${p.rank} ${p.tone}`, 'center', () => this.h.onSuggest?.(p.id))
+      m.getElement().title = p.name
+      m.getElement().setAttribute('aria-label', `Suggestion: ${p.name}`)
+      m.setLngLat([p.lon, p.lat]).addTo(this.map)
+      const label = this._nameLabel(p.name, p.lon, p.lat, 'sug', 6.4 + p.rank * 0.2, p.rank === 1 ? 12.2 : 13.2, () => this.h.onSuggest?.(p.id))
+      this.sugs.set(p.id, { marker: m, sig, label })
+    }
+    for (const [id, v] of this.sugs) if (!keep.has(id)) { v.marker.remove(); v.label.marker.remove(); this.sugs.delete(id) }
   }
   _traveller(st) {
     const p = st?.position
@@ -289,12 +318,13 @@ export class MapController {
   /** Hide labels that would collide; the most important ones win. */
   _declutter() {
     if (!this.ok) return
-    const all = [...this.hubs, ...this.legs, ...this.labels]
+    const all = [...this.hubs, ...this.legs, ...this.labels, ...[...this.places.values()].map(v => v.label), ...[...this.sugs.values()].map(v => v.label)]
     if (!all.length) return
     const z = this.map.getZoom(), placed = []
     const c = this.map.getContainer(), W = c.clientWidth, H = c.clientHeight
     const me = this.me ? this.map.project(this.me.getLngLat()) : null
     if (me) placed.push([me.x - 24, me.y - 24, me.x + 24, me.y + 24])
+    for (const v of this.places.values()) { const q = this.map.project(v.marker.getLngLat()); placed.push([q.x - 10, q.y - 12, q.x + 10, q.y + 12]) }
     const hits = box => placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])
     const edge = W - Math.max(12, this.pad.right - 14)
     for (const l of all.sort((a, b) => a.prio - b.prio)) {

@@ -6,6 +6,7 @@ import { checkFit, suggestStart, shoreInfo, issuesFor, hasCoords, sequence } fro
 import { planMove, DURATIONS, addMinutes } from './logic.js'
 import * as S from './store.js'
 import { Safe, Scenery, Live, SeaState } from './views-extra.js'
+import { AboutPlace, Rank, rankOf, openIssue } from './views-places.js'
 
 const clean = o => { const out = {}; for (const [k, v] of Object.entries(o)) if (v !== '' && v !== null && v !== undefined && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) out[k] = v; return out }
 const dayLabel = d => `${weekday(d, true)} ${fmtDate(d)}`
@@ -331,6 +332,8 @@ export function EntryDetail({ app, id, onClose }) {
   const { T, model } = app
   const route = e.route ? model.routes.get(e.route) : null
   const issues = e.s !== null ? issuesFor(model, e) : []
+  const oi = e.type === 'visit' && e.active ? openIssue(e) : null
+  if (oi) issues.push(oi)
   const badge = planLabel(e)
   const ticket = safeUrl(e.ticket), link = safeUrl(e.link)
   const place = e.type === 'transport' ? null : e.place
@@ -355,7 +358,7 @@ export function EntryDetail({ app, id, onClose }) {
           <p class="mute">${e.date ? `${weekday(e.date)} ${fmtDate(e.date)}` : e.area ? `Idea for ${e.area}` : 'Shortlist'}${e.onboardOf ? ` · on board ${e.onboardOf.title}` : ''}</p>`}
         ${e.type === 'stay' && html`<p class="detail-times">${fmtDate(e.from)} → ${fmtDate(e.to)}</p>`}
         ${e.type === 'task' && html`<p class="mute">${e.date ? `${weekday(e.date)} ${fmtDate(e.date)}` : ''}${e.start ? ` · ${e.start}` : ''}</p>`}
-        <div class="row-tags">${badge && html`<span class=${`badge ${badge.cls}`}>${badge.text}</span>`}${e.priority && html`<span class="badge flex">Priority</span>`}${S.isPending(id) && html`<span class="badge wait">not sent yet</span>`}</div>
+        <div class="row-tags">${badge && html`<span class=${`badge ${badge.cls}`}>${badge.text}</span>`}${e.type === 'visit' && html`<${Rank} n=${rankOf(e)} />`}${S.isPending(id) && html`<span class="badge wait">not sent yet</span>`}</div>
       </div>
     </div>
 
@@ -388,6 +391,7 @@ export function EntryDetail({ app, id, onClose }) {
       ${hasCoords(place) && html`<div class="btnrow"><button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>
         <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap(place) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
     </section>`}
+    ${e.type === 'visit' && html`<${Safe}><${AboutPlace} app=${app} e=${e} /><//>`}
     ${e.notes && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}
     ${(ticket || link) && html`<div class="btnrow">
       ${ticket && html`<a class="btn" href=${ticket} target="_blank" rel="noopener"><${Icon} name="ticket" size=${17} />Open ticket</a>`}
@@ -425,11 +429,11 @@ export function EntryDetail({ app, id, onClose }) {
     ${nextE && html`<p class="field-hint">Next: ${nextE.title}, ${fmtDate(nextE.date).slice(0, 5)} ${timeOf(nextE.s)}</p>`}`}
     <section class="detail-actions">
       ${e.type !== 'stay' && html`<div class="statusrow" role="group" aria-label="Status">
-        <button class=${`chip ${e.status === 'done' ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'done' ? 'planned' : 'done')}><${Icon} name="check" size=${16} />Done</button>
+        <button class=${`chip ${e.status === 'done' || e.did ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'done' ? 'planned' : 'done')}><${Icon} name="check" size=${16} />Done</button>
         ${e.type !== 'task' && html`<button class=${`chip ${e.status === 'skipped' ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'skipped' ? 'planned' : 'skipped')}>Skipped</button>
         <button class=${`chip ${e.status === 'cancelled' ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'cancelled' ? 'planned' : 'cancelled')}>Cancelled</button>`}
       </div>`}
-      <p class="field-hint">Nothing is marked done by itself when its time passes.</p>
+      <p class="field-hint">${e.type === 'task' ? 'Tick it when it is done.' : 'What is in the plan counts as done once its time has passed. Mark it skipped if we did not go.'}</p>
       <div class="btnrow wrap">
         <button class="btn" onClick=${() => app.open({ type: 'edit', id })}><${Icon} name="edit" size=${17} />Edit</button>
         ${e.type === 'visit' && html`<button class="btn ghost" onClick=${() => app.open({ type: 'move', id, schedule: e.s === null })}><${Icon} name="move" size=${17} />Move to…</button>`}

@@ -3,7 +3,7 @@
 // map along the route, a backup), a card for tomorrow, the trip in numbers and
 // day notes.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact-htm.js'
-import { Icon, Progress, appleMaps } from './ui.js'
+import { Icon, Progress, appleMaps, isDone } from './ui.js'
 import { timeOf, fmtDate, fmtDur, weekday, dateOf, toMs, addDays } from './time.js'
 import { dayPlan, hasCoords, boardInfo } from './engine.js'
 import { bagCount } from './logic.js'
@@ -171,7 +171,7 @@ export function TripNumbers({ app }) {
       ${nights > 0 && html`<div><b>${nights}</b><span>night${nights === 1 ? '' : 's'} booked</span></div>`}
       ${ports > 0 && html`<div><b>${ports}</b><span>port call${ports === 1 ? '' : 's'}</span></div>`}
     </div>
-    <p class="mute small">${Object.entries(by).filter(([, km]) => km >= 1).sort((a, b) => b[1] - a[1]).map(([m, km]) => `${Math.round(km).toLocaleString('en-GB')} km ${words[m] || m}`).join(' · ')}.${doneKm >= 1 ? ` ${Math.round(doneKm).toLocaleString('en-GB')} km behind us by the timetable.` : ''}${visits.length ? ` ${visits.filter(v => v.status === 'done').length} of ${visits.length} planned visits marked done.` : ''}</p>
+    <p class="mute small">${Object.entries(by).filter(([, km]) => km >= 1).sort((a, b) => b[1] - a[1]).map(([m, km]) => `${Math.round(km).toLocaleString('en-GB')} km ${words[m] || m}`).join(' · ')}.${doneKm >= 1 ? ` ${Math.round(doneKm).toLocaleString('en-GB')} km behind us by the timetable.` : ''}${visits.length ? ` ${visits.filter(isDone).length} of ${visits.length} planned visits done.` : ''}</p>
   </section>`
 }
 
