@@ -64,6 +64,24 @@ const P = {
   eye: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   live: 'M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M8.2 15.8a5.4 5.4 0 0 1 0-7.6 M15.8 8.2a5.4 5.4 0 0 1 0 7.6 M5.3 18.7a9.5 9.5 0 0 1 0-13.4 M18.7 5.3a9.5 9.5 0 0 1 0 13.4',
   duplicate: 'M8 8h11v11H8z M5 16V5h11',
+  // kinds of place
+  church: 'M12 2.5v5 M10 4.5h4 M8 21V11l4-3.5 4 3.5v10 M4.5 21v-6.5L8 12.5 M19.5 21v-6.5L16 12.5 M3.5 21h17 M10.8 21v-3.2a1.2 1.2 0 0 1 2.4 0V21',
+  museum: 'M3.5 9.5 12 4l8.5 5.5z M5.5 9.5v8 M9.8 9.5v8 M14.2 9.5v8 M18.5 9.5v8 M4.5 17.5h15 M3.5 20.5h17',
+  art: 'M4 5h16v14H4z M4 15.5l4.5-4.5 3.5 3.5 2.5-2.5 5.5 5.5 M15.5 9h.01',
+  viewpoint: 'm2.5 19.5 6.5-10 3.5 5.5 2.5-3.5 6.5 8z M17 6.5a1.8 1.8 0 1 0 .01 0',
+  cablecar: 'M3 5.5 21 3 M12 4.2V8 M7 8h10a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 17 18H7a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 7 8z M5.5 13h13 M10 8v5 M14 8v5',
+  fortress: 'M4 20.5V8.5h2.5V11H9V8.5h2.5V11h1V8.5H15V11h2.5V8.5H20v12z M10.5 20.5v-4a1.5 1.5 0 0 1 3 0v4',
+  fish: 'M3.5 12c3-4.5 9.5-5.5 13 0-3.5 5.5-10 4.5-13 0z M16.5 12l4-3.5v7z M7.5 11.2h.01',
+  park: 'M12 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z M12 9v12 M8.5 21h7 M12 12.5l2.5-2.5',
+  lighthouse: 'M9.5 21 10.5 9h3l1 12z M8 21h8 M10 6.5h4V9h-4z M12 6.5V4 M5 7.5l3 .5 M19 7.5l-3 .5 M10.1 14h3.8',
+  bridge: 'M2.5 17.5h19 M4.5 17.5v-9 M19.5 17.5v-9 M4.5 9c3 5 12 5 15 0 M8.5 12.6v4.9 M12 13.4v4.1 M15.5 12.6v4.9',
+  tram: 'M7.5 6h9A2.5 2.5 0 0 1 19 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 16.5v-8A2.5 2.5 0 0 1 7.5 6z M5 12.5h14 M9 6l3-3 3 3 M8.5 15.8h.01 M15.5 15.8h.01 M8 19l-1.5 2 M16 19l1.5 2',
+  tower: 'M12 3v6.5 M8.5 9.5h7l-1 3h-5z M10.5 12.5 9.8 21 M13.5 12.5l.7 8.5 M8.5 21h7',
+  market: 'M4 9.5 5.5 5h13L20 9.5 M4 9.5a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 M5.5 11.5V20h13v-8.5 M10 20v-4.5h4V20',
+  gift: 'M4.5 10h15v10.5h-15z M3.5 7h17v3h-17z M12 7v13.5 M12 7c-1-3.5-5-3.5-4.5-1S10 7 12 7z M12 7c1-3.5 5-3.5 4.5-1S14 7 12 7z',
+  music: 'M9 18.5V6l10-2v12.5 M9 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z M19 16.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
+  harbour: 'M3 14.5h18l-2.2 4.5H5.2z M12 14.5V4 M12 5l6 7.5h-6 M12 7l-4.5 5.5H12',
+  house: 'M4 11.5 12 4.5l8 7 M6 10v10h12V10 M10 20v-5.5h4V20',
   snow: 'M7 15.5a4 4 0 0 1 .6-8 5.5 5.5 0 0 1 10.6 1.6 3.3 3.3 0 0 1-.7 6.4z M8 19h.01 M12 20.5h.01 M16 19h.01',
   rain: 'M7 14.5a4 4 0 0 1 .6-8 5.5 5.5 0 0 1 10.6 1.6 3.3 3.3 0 0 1-.7 6.4z M8.5 17.5 7.5 20 M12.5 17.5l-1 2.5 M16.5 17.5l-1 2.5',
   phone: 'M6.5 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A15.5 15.5 0 0 1 4.5 5.5a2 2 0 0 1 2-2z',
@@ -92,19 +110,52 @@ export const MODES = [
 ]
 export const MEALS = [{ id: 'breakfast', label: 'Breakfast' }, { id: 'lunch', label: 'Lunch' }, { id: 'dinner', label: 'Dinner' }, { id: 'coffee', label: 'Coffee break' }]
 export const FOOD_CATS = new Set(['restaurant', 'cafe', 'meal'])
+// A picture for what a place is, read from its name: a church looks like a church.
+const KINDS = [
+  [/pepperkake|gingerbread/, 'gift'],
+  [/fisk|fish|akvari|aquarium|atlanterhavsparken/, 'fish'],
+  [/market|marked|mathall|torget\b/, 'market'],
+  [/kirk|church|cathedral|domen|chapel|kloster/, 'church'],
+  [/\bbro\b|\bbru\b|brua\b|bridge|bybro/, 'bridge'],
+  [/nouveau|streets|kvartal|vågsbunnen|skostredet|bakklandet|old town/, 'house'],
+  [/kunst|\bart\b|gallery|galleri|kode\b|pomo|kube\b/, 'art'],
+  [/museum|museet|regalia|erkebisp|palace|rockheim|ringve|jugendstil|sverresborg|vilvite|troldhaugen/, 'museum'],
+  [/fløibanen|funicular|ulriken|cable|gondol/, 'cablecar'],
+  [/festning|fortress|bergenhus|kristiansten|håkonshall|rosenkrantz|\bfort\b/, 'fortress'],
+  [/viewpoint|aksla|fjellstua|utsikt|fløyen|byrampen|storhaugen|skomakerdiket|stoltzekleiven|bymarka|ladestien/, 'viewpoint'],
+  [/\bfyr\b|lighthouse|molja/, 'lighthouse'],
+  [/tram|trikk|gråkall/, 'tram'],
+  [/tårn|tower/, 'tower'],
+  [/\bpark|parken\b|\bhage|garden|lungegårdsvann/, 'park'],
+  [/concert|konsert|music|musikk|organ/, 'music'],
+  [/sauna|badstu|pirbadet|\bspa\b/, 'wave'],
+  [/bryggen|brygge|harbour|havn\b|waterfront|sundet|quay|\bkai\b|wharf|solsiden/, 'harbour'],
+  [/christmas|\bjul/, 'gift'],
+]
+/** The icon for a kind of place, guessed from its name; null when the name says nothing. */
+export function guessIcon(text) {
+  const t = String(text || '').toLowerCase()
+  for (const [re, icon] of KINDS) if (re.test(t)) return icon
+  return null
+}
 export function entryIcon(e) {
   if (!e) return 'custom'
   if (e.type === 'transport') return P[e.mode] ? e.mode : 'train'
   if (e.type === 'stay') return 'stay'
   if (e.type === 'task') return 'task'
-  return (CATS.find(c => c.id === e.cat) || CATS[CATS.length - 1]).icon
+  if (e.icon && P[e.icon]) return e.icon
+  const cat = (CATS.find(c => c.id === e.cat) || CATS[CATS.length - 1]).icon
+  if (FOOD_CATS.has(e.cat) || e.cat === 'break') return cat
+  return guessIcon(`${e.title || ''} ${e.place?.name || ''}`) || cat
 }
+/** Done: marked so by us, or planned and its time has passed (see didIt in the engine). */
+export const isDone = e => !!e && (e.status === 'done' || e.did === true)
 export const modeWord = m => ({ train: 'Train', bus: 'Bus', boat: 'Boat', ship: 'Ship', walk: 'Walk' }[m] || 'Journey')
 export const catLabel = e => (e.type === 'transport' ? modeWord(e.mode) : e.type === 'stay' ? 'Accommodation' : e.type === 'task' ? 'To do' : (CATS.find(c => c.id === e.cat)?.label || 'Other'))
 export function planLabel(e) {
   if (e.status === 'cancelled') return { text: 'Cancelled', cls: 'bad' }
   if (e.status === 'skipped') return { text: 'Skipped', cls: 'mute' }
-  if (e.status === 'done') return { text: 'Done', cls: 'ok' }
+  if (e.status === 'done' || e.did === true) return { text: 'Done', cls: 'ok' }
   if (e.type === 'stay' || e.type === 'task') return null
   if (e.plan === 'booked') return { text: 'Booked', cls: 'booked' }
   if (!e.date && e.type !== 'transport') return { text: 'Idea', cls: 'idea' }

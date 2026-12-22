@@ -185,6 +185,21 @@ function lastPlanned(model, T) {
   return best
 }
 
+/**
+ * What is in the plan counts as done once its time has passed: a journey when
+ * it has arrived, a timed visit when it ends, anything else on a day when that
+ * day is over. Skipped and cancelled stay as they are. Uses the real clock,
+ * never a previewed time.
+ */
+export function didIt(e, now) {
+  if (!e) return false
+  if (e.status === 'done') return true
+  if (e.status === 'skipped' || e.status === 'cancelled' || e.type === 'task' || e.type === 'stay') return false
+  if (e.type === 'transport') return e.s !== null && now >= e.eEst
+  if (e.s !== null) return now >= e.e
+  return !!e.date && now >= toMs(addDays(e.date, 1))
+}
+
 export function tripProgress(model, T) {
   const { tripStart: a, tripEnd: b } = model
   if (a === null || b === null) return null
@@ -584,7 +599,7 @@ export function mapData(model, date, T) {
     if (!ll || e.status === 'skipped' || e.status === 'cancelled') continue
     const onDay = e.type === 'stay' ? (e.from <= date && date <= e.to) : e.date === date
     if (!onDay && (e.type === 'stay' || e.date || (e.forDate && e.forDate !== date))) continue
-    places.push({ entryId: e.id, name: e.place.name || e.title, title: e.title, lon: ll[0], lat: ll[1], cat: e.type === 'stay' ? 'stay' : e.cat || 'custom', idea: !e.date && e.type !== 'stay', status: e.status, timed: e.s !== null, time: e.s !== null ? timeOf(e.s) : null })
+    places.push({ entryId: e.id, name: e.place.name || e.title, title: e.title, lon: ll[0], lat: ll[1], cat: e.type === 'stay' ? 'stay' : e.cat || 'custom', idea: !e.date && e.type !== 'stay', status: e.status, did: e.did === true, icon: e.icon || null, rank: e.rank || (e.priority ? 1 : null), timed: e.s !== null, time: e.s !== null ? timeOf(e.s) : null })
   }
   // The places we travel between (for named city markers) and one badge per journey.
   const hubs = []

@@ -86,6 +86,7 @@ the `anon` role. Give it a setup file with a trip and two code hashes:
 | `docs/js/sun.js`, `docs/js/scenic.js` | Daylight (computed on the phone) and landmarks along a traced line, timed from the timetable |
 | `docs/js/wx.js`, `docs/js/live.js` | Optional outside data: forecast, warnings, waves, aurora index, live running information |
 | `docs/js/views-road.js`, `docs/js/offline.js` | Change feed, safety card, card for tomorrow, day notes; saving map tiles for the route, backup file |
+| `docs/js/places.js`, `places-data.js`, `views-places.js` | Places worth a visit where the plan goes, with opening on the day; the details sheet; the trip review. The data file is built by `tools/build-places.mjs` |
 | `docs/sw.js` | Offline worker: one stored release, kept map tiles |
 | `docs/js/views-extra.js` | Day outlook, bookings and search, shared costs, calendar export |
 | `sql/schema.sql` | Tables and the two access functions |

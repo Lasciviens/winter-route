@@ -1,7 +1,7 @@
 // The dated plan (every day in one list, with drag and drop), the shortlist,
 // the More page and the sign-in screen.
 import { html, useRef, useState } from '../vendor/preact-htm.js'
-import { Icon, Chips, Field, ConfirmButton, Progress, entryIcon, planLabel, FOOD_CATS } from './ui.js'
+import { Icon, Chips, Field, ConfirmButton, Progress, entryIcon, planLabel, FOOD_CATS, isDone } from './ui.js'
 import { timeOf, fmtDate, fmtDur, fmtCountdown, weekday, dateOf } from './time.js'
 import { dayPlan } from './engine.js'
 import { bagCount, sortBetween, dropStart } from './logic.js'
@@ -66,7 +66,7 @@ function PlanRow({ app, e, row, date, onGrip }) {
   const journey = e.type === 'transport'
   const b = planLabel(e)
   const draggable = e.type === 'visit'
-  return html`<li class=${`prow ${journey ? `journey mode-${e.mode}` : `cat-${e.cat}`} ${e.active ? '' : 'off'} ${e.status === 'done' ? 'done' : ''}`} data-drop-row=${e.id} data-date=${date ?? ''}>
+  return html`<li class=${`prow ${journey ? `journey mode-${e.mode}` : `cat-${e.cat}`} ${e.active ? '' : 'off'} ${isDone(e) && !journey ? 'done' : ''}`} data-drop-row=${e.id} data-date=${date ?? ''}>
     <span class="prow-time">${e.s !== null && row ? (row.startsToday === false ? '···' : timeOf(e.s)) : ''}</span>
     <span class="prow-ic"><${Icon} name=${entryIcon(e)} size=${16} /></span>
     <button class="prow-main" onClick=${() => app.openEntry(e.id)}>
@@ -222,6 +222,7 @@ export function MoreView({ app }) {
     <section class="block">
       <h3 class="sec">For the road</h3>
       <div class="tools">
+        <button onClick=${() => app.open({ type: 'review' })}><${Icon} name="attraction" size=${20} /><span><b>${st.trip && st.trip.phase === 'after' ? 'Trip review' : 'The trip so far'}</b><small>What we did, day by day, with our ratings</small></span><${Icon} name="right" size=${16} /></button>
         <button onClick=${() => app.open({ type: 'offline' })}><${Icon} name="download" size=${20} /><span><b>Ready for no signal</b><small>Save the map along the route, a backup file</small></span><${Icon} name="right" size=${16} /></button>
         <button onClick=${() => app.open({ type: 'safety' })}><${Icon} name="phone" size=${20} /><span><b>If something goes wrong</b><small>Emergency numbers and our key information</small></span><${Icon} name="right" size=${16} /></button>
         <button onClick=${() => app.open({ type: 'activity' })}><${Icon} name="people" size=${20} /><span><b>From the other phone</b><small>${S.store.unseen > 0 ? `${S.store.unseen} new change${S.store.unseen > 1 ? 's' : ''}` : 'Recent changes, and a note to send'}</small></span>${S.store.unseen > 0 ? html`<i class="newdot"></i>` : ''}<${Icon} name="right" size=${16} /></button>

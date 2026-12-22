@@ -3,11 +3,13 @@
 // device and is never saved or sent to the other phone.
 import { html, render, useEffect, useMemo, useReducer, useRef, useState } from '../vendor/preact-htm.js'
 import * as S from './store.js'
-import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom } from './engine.js'
+import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom, didIt } from './engine.js'
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
 import { bagCount } from './logic.js'
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
+import { suggestionsFor, placeById } from './places.js'
+import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
@@ -91,6 +93,8 @@ function App() {
   const setAwake = on => { setAwakeRaw(on); lsSet('wr.awake', on ? '1' : '0') }
 
   const model = useMemo(() => buildModel(S.store.docs.values()), [S.store.version])
+  // What is in the plan counts as done once its time has passed (by the real clock, not a preview).
+  for (const e of model.entries) e.did = didIt(e, now)
   const date = view.follow ? today : view.date
   const T = view.follow ? now : toMs(`${date}T${hm(view.min)}`)
   const st = useMemo(() => stateAt(model, T), [model, T])
@@ -149,6 +153,7 @@ function App() {
 
   // ── map ──
   const mapEl = useRef(null), ctl = useRef(null), sheetEl = useRef(null)
+  const openRef = useRef(null), dateRef = useRef(null)
   const openEntryRef = useRef(null)
   useEffect(() => {
     if (!S.store.signedIn || ctl.current || !mapEl.current) return
@@ -158,6 +163,7 @@ function App() {
       onUserMove: () => setCam(x => (x.follow ? { ...x, follow: false } : x)),
       onBearing: b => setBearing(Math.round(b)),
       onEntry: id => openEntryRef.current?.(id),
+      onSuggest: pid => openRef.current?.({ type: 'place', pid, date: dateRef.current }),
       onSight: p => S.showToast(`${p.when} · ${p.name}. ${p.text}`, { long: true }),
       onMe: () => S.showToast('Scheduled position from the timetable. Not a live location.'),
       onPick: p => pickRef.current?.(p),
@@ -181,7 +187,10 @@ function App() {
     return out
   }, [model, date])
   const sightsNow = useMemo(() => { const nx = sights.find(x => x.ms >= T - 180000 && x.ms <= T + 45 * 60000); return sights.map(x => ({ ...x, passed: x.ms < T - 180000, next: x === nx })) }, [sights, Math.floor(T / 60000)])
-  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow }) }, [md, st, selected, sightsNow, S.store.signedIn, mapState.ready])
+  // Places worth offering on the selected day, as small pins beside the ones in the plan.
+  const suggest = useMemo(() => { try { return suggestionsFor(model, date).filter(x => !x.missed && x.open.s !== 'closed').map(x => ({ id: x.place.id, name: x.place.n, lon: x.place.lon, lat: x.place.lat, icon: placeIcon(x.place), rank: x.place.pr, tone: x.open.tone })) } catch { return [] } }, [model, date])
+  const doneSig = model.entries.reduce((n, e) => n + (e.did ? 1 : 0), 0)
+  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow, suggest }) }, [md, st, selected, sightsNow, suggest, doneSig, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
   useEffect(() => {
     const c = ctl.current
@@ -214,6 +223,7 @@ function App() {
   // ── actions shared with the views ──
   const setTab = t => { setTabRaw(t); if (t === 'map') setSheet('peek'); else if (t === 'today' && sheet === 'peek') setSheet('half') }
   const open = m => setModal(m)
+  openRef.current = open; dateRef.current = date
   const close = () => setModal(null)
   const showOnMap = place => { setCam(c => ({ ...c, follow: false })); if (!wide) setTab('map'); ctl.current?.flyTo(place.lon, place.lat, 14.5) }
   const openEntry = id => {
@@ -249,7 +259,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -299,6 +309,8 @@ function App() {
     if (m.type === 'safety') return html`<${Sheet} title="If something goes wrong" kicker="Emergency and key information" onClose=${close} tall=${true}><${SafetyBody} app=${app} /><//>`
     if (m.type === 'offline') return html`<${Sheet} title="Ready for no signal" kicker="Tunnels and open sea" onClose=${close} tall=${true}><${OfflineBody} app=${app} /><//>`
     if (m.type === 'weather') return html`<${Sheet} title="Weather and daylight" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close} tall=${true}><${Safe}><${WeatherBody} app=${app} /><//><//>`
+    if (m.type === 'place') return html`<${Sheet} key=${'place' + m.pid} title=${placeById(m.pid)?.n || 'Place'} kicker="Worth doing" onClose=${close} tall=${true}><${Safe}><${PlaceBody} app=${app} pid=${m.pid} date=${m.date || date} onClose=${close} /><//><//>`
+    if (m.type === 'review') return html`<${Sheet} title=${st.trip && st.trip.phase === 'after' ? 'Trip review' : 'The trip so far'} kicker="What we did" onClose=${close} tall=${true}><${Safe}><${ReviewBody} app=${app} /><//><//>`
     if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1, step: (c.step || 0) + 1 })); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
     return null
   })()
