@@ -737,3 +737,52 @@ input.timein.partial { border-color: var(--warn); }
 .sights .where { color: var(--mute); font-weight: 600; }
 .sights em { font-style: normal; color: var(--mute); }
 .side.sea { background: var(--warn-wash); color: var(--warn); }
+
+/* ── the sun's path, and weather ── */
+.sky { display: block; width: 100%; height: 132px; border-radius: 14px; overflow: hidden; background: var(--paper-2); }
+.sky rect, .sky-stars, .sky .halo { transition: opacity 1.2s ease; }
+.sky-night { fill: oklch(24% 0.06 265); }
+.sky-dusk { fill: oklch(62% 0.1 300); }
+.sky-day { fill: oklch(84% 0.075 232); }
+.sky-stars circle { fill: #fff; }
+.sky-ground { fill: var(--paper-3); }
+.sky-hz { stroke: var(--ink-2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.sky-path { fill: none; stroke: oklch(88% 0.14 92); stroke-width: 2.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sky-path-down { fill: none; stroke: var(--mute); stroke-width: 1.2; stroke-dasharray: 2 4; opacity: 0.55; vector-effect: non-scaling-stroke; }
+.sky-sun { transition: none; }
+.sky.live .sky-sun { transition: transform 1.6s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.sky-sun .disc { fill: oklch(90% 0.16 92); stroke: #fff; stroke-width: 1.5; }
+.sky-sun .halo { fill: oklch(90% 0.16 92); }
+.sky.dark .sky-sun .disc { fill: oklch(60% 0.05 80); stroke: oklch(75% 0.03 80); }
+.sky-tick { stroke: var(--ink-2); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.sky-lab { font-size: 10.5px; font-weight: 700; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sky-alt { font-size: 10.5px; font-weight: 700; fill: #fff; paint-order: stroke; stroke: oklch(24% 0.06 265 / 0.55); stroke-width: 3px; }
+.wxchip { position: absolute; left: 8px; top: calc(env(safe-area-inset-top, 0px) + 60px); z-index: 2; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 11px 0 9px; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow); font-size: 0.82rem; font-weight: 650; color: var(--ink-2); max-width: 58%; }
+.wxchip b { font-size: 0.98rem; font-weight: 780; color: var(--ink); font-variant-numeric: tabular-nums; }
+.wxchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wxchip .ic { color: var(--warn); }
+.wxchip.dark .ic, .wxchip.twilight .ic { color: var(--fjord); }
+.narrow.tab-plan .wxchip, .narrow.tab-bag .wxchip, .narrow.tab-more .wxchip { display: none; }
+.narrow .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top, 0px) + 100px); }
+.wx-now { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.wx-ic { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 18px; background: oklch(84% 0.075 232); color: oklch(30% 0.06 250); flex: none; }
+.wx-ic.dark { background: oklch(24% 0.06 265); color: #fff; }
+.wx-ic.twilight { background: oklch(62% 0.1 300); color: #fff; }
+.wx-now > div { display: grid; }
+.wx-temp { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.wx-sky { font-size: 0.95rem; font-weight: 650; color: var(--ink-2); }
+.wx-facts { display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin-left: auto; font-size: 0.84rem; }
+.wx-facts div { display: contents; }
+.wx-facts dt { color: var(--mute); }
+.wx-facts dd { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.wx-days { display: grid; }
+.wx-days button { display: grid; grid-template-columns: 5.6em 26px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 54px; padding: 6px 4px; border-top: 1px solid var(--paper-3); font-size: 0.9rem; }
+.wx-days li:first-child button { border-top: 0; }
+.wx-days li.on button { background: var(--paper-2); border-radius: 10px; }
+.wx-d, .wx-r { display: grid; min-width: 0; }
+.wx-d small, .wx-r small { font-size: 0.74rem; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-r { font-variant-numeric: tabular-nums; }
+.wx-di { color: var(--ink-2); }
+.wx-s { display: inline-flex; align-items: center; gap: 3px; font-size: 0.72rem; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wx-hl { white-space: nowrap; }
+.wx-days button { grid-template-columns: 4.9em 24px minmax(0, 1fr) auto; text-align: left; }

@@ -13,7 +13,7 @@ import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
 import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-bag.js'
 import { PlanView, MoreView, ShortlistBody, ConflictsBody, SignIn } from './views-plan.js'
-import { WalletBody, CostsBody } from './views-extra.js'
+import { WalletBody, CostsBody, WeatherBody, WeatherChip, Safe } from './views-extra.js'
 import { ActivityBody, SafetyBody, OfflineBody } from './views-road.js'
 
 const WIDE = '(min-width: 960px)'
@@ -298,6 +298,7 @@ function App() {
     if (m.type === 'activity') return html`<${Sheet} title="From the other phone" kicker="Recent changes" onClose=${close} tall=${true}><${ActivityBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'safety') return html`<${Sheet} title="If something goes wrong" kicker="Emergency and key information" onClose=${close} tall=${true}><${SafetyBody} app=${app} /><//>`
     if (m.type === 'offline') return html`<${Sheet} title="Ready for no signal" kicker="Tunnels and open sea" onClose=${close} tall=${true}><${OfflineBody} app=${app} /><//>`
+    if (m.type === 'weather') return html`<${Sheet} title="Weather and daylight" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close} tall=${true}><${Safe}><${WeatherBody} app=${app} /><//><//>`
     if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1, step: (c.step || 0) + 1 })); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
     return null
   })()
@@ -332,6 +333,7 @@ function App() {
         ${bearing !== 0 && html`<button class="mapbtn round" aria-label="Rotate the map north up" onClick=${() => ctl.current?.resetNorth()}><span style=${`display:inline-block;transform:rotate(${-bearing}deg)`}><${Icon} name="up" size=${18} /></span></button>`}
         ${!wide && html`<button class="mapbtn round" aria-label=${peek ? 'Show the day panel' : 'Full-screen map'} onClick=${() => setTab(peek ? 'today' : 'map')}><${Icon} name=${peek ? 'collapse' : 'expand'} size=${18} /></button>`}
       </div>
+      <${Safe}><${WeatherChip} app=${app} /><//>
       ${st.position && html`<p class="poslabel" aria-live="off"><span class=${st.position.certain ? 'dot on' : 'dot'}></span>${st.position.certain ? 'Scheduled position' : 'Schedule only'} · ${st.position.label}</p>`}
       ${pick && html`<div class="pickbar"><span><${Icon} name="pin" size=${18} />Tap the map where the place is</span><button class="btn small" onClick=${() => { const cb = pick.cb; setPick(null); cb(null) }}>Cancel</button></div>`}
     </div>
