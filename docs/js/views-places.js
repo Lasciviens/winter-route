@@ -1,7 +1,7 @@
 // Places to offer on a day, their details (what to do, how long, is it open),
 // the priority banner, and the review of the trip: what we did, day by day.
 import { html, useMemo, useState } from '../vendor/preact-htm.js'
-import { Icon, entryIcon, guessIcon, isDone, catLabel, appleMaps, FOOD_CATS, CATS } from './ui.js'
+import { Icon, entryIcon, guessIcon, isDone, catLabel, CATS } from './ui.js'
 import { timeOf, fmtDate, fmtDur, weekday, dateOf, toMs, addDays } from './time.js'
 import { hasCoords } from './engine.js'
 import { PLACES, RANKS, placeById, placeFor, openOn, openIssue, suggestionsFor, openDates } from './places.js'
@@ -32,6 +32,9 @@ export function OpenLine({ e }) {
   return html`<span class="openline"><${OpenChip} o=${o} /><span class="mute">about ${fmtDur(p.dur)}</span></span>`
 }
 export { openIssue }
+/** A street address a maps app can find, when the place has a house number. */
+const query = p => (p.address && /\d/.test(p.address) ? `${p.address}, ${p.city}, Norway` : '')
+const spot = p => ({ name: p.n, lat: p.lat, lon: p.lon, ...(query(p) ? { q: query(p) } : {}) })
 
 function addToPlan(app, p, date) {
   const o = openOn(p, date)
@@ -39,7 +42,7 @@ function addToPlan(app, p, date) {
   S.change(`Added “${p.n}” to ${dm(date)}`, () => S.put(id, 'entry', {
     type: 'visit', cat: p.cat === 'custom' ? 'attraction' : p.cat, title: p.n, date, plan: 'flexible', optional: true, status: 'planned', sort: Date.now() / 1000,
     dur: p.dur || 60, ref: p.id, rank: p.pr, icon: placeIcon(p),
-    place: { name: p.n, ...(p.address ? { address: p.address } : {}), lat: p.lat, lon: p.lon },
+    place: { ...spot(p), ...(p.address ? { address: `${p.address}, ${p.city}` } : {}) },
     ...(o ? { hours: `${fmtDate(date)}: ${o.text}${o.hedge ? ` (${o.hedge})` : ''}. Source: ${p.src || 'our check'}.` } : {}),
   }))
   return id
@@ -126,7 +129,7 @@ export function PlaceBody({ app, pid, date, onClose }) {
         </div>`}
       <div class="btnrow wrap">
         <button class="btn ghost small" onClick=${() => { onClose(); app.showOnMap(p) }}><${Icon} name="map" size=${16} />Show on map</button>
-        <a class="btn ghost small" href=${appleMaps(p)} target="_blank" rel="noopener"><${Icon} name="directions" size=${16} />Directions</a>
+        <button class="btn ghost small" onClick=${() => app.open({ type: 'directions', place: spot(p) })}><${Icon} name="directions" size=${16} />Directions</button>
       </div>
       ${mine.filter(e => e.date && e.date !== date).length > 0 && html`<p class="mute small">Also in the plan on ${mine.filter(e => e.date && e.date !== date).map(e => dm(e.date)).join(', ')}.</p>`}
     </section>

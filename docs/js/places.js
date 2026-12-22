@@ -30,14 +30,14 @@ export function placeFor(e) {
   if (e.ref && byId.has(e.ref)) { best = byId.get(e.ref); score = 9 }
   else {
     const t = norm(e.title), pn = norm(e.place?.name), has = pinned(e.place)
-    const sight = e.cat === 'attraction' || e.cat === 'walk' || e.cat === 'shopping'
+    const sight = e.cat === 'attraction' || e.cat === 'shopping' // a walk that passes a place is not a visit to it
     for (const p of PLACES) {
       const d = has ? haversine([p.lon, p.lat], [e.place.lon, e.place.lat]) : null
       const near = d === null || d < 3000
       let s = 0
       if (p.aka && norm(p.aka) === t && near) s = 4
       else if ((norm(p.n) === t || (pn && norm(p.n) === pn)) && near) s = 3
-      else if (d !== null && d < 90 && sight && p.cat !== 'restaurant' && p.cat !== 'cafe') s = 2 - d / 1000
+      else if (d !== null && d < 40 && sight && p.cat !== 'restaurant' && p.cat !== 'cafe' && p.cat !== 'walk') s = 2 - d / 1000
       if (s > score) { score = s; best = p }
     }
   }
@@ -122,7 +122,7 @@ export function suggestionsFor(model, date) {
     if (p.city !== c.city || !p.open || !p.open[key]) continue
     const dates = planned.get(p.id) || []
     if (dates.includes(date)) continue
-    if (c.min < 180 && p.dur > Math.max(10, c.min - 20)) continue // a short change of transport: only what fits inside it
+    if (c.min < 180 && p.dur > Math.max(10, c.min - 10)) continue // a short change of transport: only what fits inside it
     const open = openOn(p, date)
     let missed = false
     if (open.ranges.length && (open.s === 'open' || open.s === 'limited')) {

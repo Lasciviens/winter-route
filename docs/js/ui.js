@@ -163,8 +163,10 @@ export function planLabel(e) {
   return { text: 'Flexible', cls: 'flex' }
 }
 export const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null } catch { return null } }
-export const appleMaps = (p, walk = true) => `https://maps.apple.com/?daddr=${encodeURIComponent(p.lat + ',' + p.lon)}&dirflg=${walk ? 'w' : 'r'}`
-export const googleMaps = (p, walk = true) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.lat + ',' + p.lon)}&travelmode=${walk ? 'walking' : 'transit'}`
+// Where a maps app should lead: a street address with a house number when we have one, else the pin.
+const dest = p => encodeURIComponent(p.q || `${p.lat},${p.lon}`)
+export const appleMaps = (p, walk = true) => `https://maps.apple.com/?daddr=${dest(p)}&dirflg=${walk ? 'w' : 'r'}`
+export const googleMaps = (p, walk = true) => `https://www.google.com/maps/dir/?api=1&destination=${dest(p)}&travelmode=${walk ? 'walking' : 'transit'}`
 
 /** A bottom sheet on phones, a side dialog on wide screens. */
 export function Sheet({ title, kicker, onClose, children, footer, tall = false, cls = '' }) {
