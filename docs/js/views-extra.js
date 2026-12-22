@@ -3,7 +3,7 @@
 // from the window, live running information, a bookings wallet with search,
 // shared costs, a calendar export and a "where we are" message.
 // Everything here is optional: if any of it fails, the plan is still there.
-import { html, Component, useEffect, useReducer, useState } from '../vendor/preact-htm.js'
+import { html, Component, useEffect, useMemo, useReducer, useState } from '../vendor/preact-htm.js'
 import { Icon, Field, Chips, ConfirmButton, entryIcon, modeWord, safeUrl, catLabel } from './ui.js'
 import { toMs, dateOf, timeOf, addDays, fmtDate, fmtDur, fmtCountdown, weekday } from './time.js'
 import { stateAt, journeyAt, hasCoords } from './engine.js'
@@ -63,6 +63,51 @@ function lightGradient(t) {
   const a = pct(t.dawn ?? t.rise), b = pct(t.rise), c = pct(t.set), d = pct(t.dusk ?? t.set)
   return `linear-gradient(to right, var(--night) ${a}, var(--dusk) ${a}, var(--dusk) ${b}, var(--sun) ${b}, var(--sun) ${c}, var(--dusk) ${c}, var(--dusk) ${d}, var(--night) ${d})`
 }
+/**
+ * The sun's real path for this day and place, drawn from its computed altitude:
+ * it climbs out of the horizon at sunrise, sinks at sunset, and the sky takes
+ * the colour of the hour. It moves with the clock, the time slider and Play.
+ */
+const SKY = { w: 320, h: 132, hz: 92, top: 16, floor: 124 }
+const STARS = [[22, 18, 1.1], [58, 40, 0.8], [91, 14, 1], [128, 52, 0.7], [149, 24, 1.2], [187, 44, 0.8], [214, 16, 1], [246, 58, 0.7], [272, 28, 1.1], [301, 46, 0.9], [40, 66, 0.7], [170, 70, 0.8], [232, 34, 0.6], [110, 34, 0.6], [290, 12, 0.7]]
+export function Sky({ t, pos, T }) {
+  const [live, setLive] = useState(false)
+  useEffect(() => { const id = setTimeout(() => setLive(true), 80); return () => clearTimeout(id) }, [])
+  const span = t.d1 - t.d0
+  const scale = Math.max(5, t.noonAlt)
+  const xy = ms => {
+    const alt = sunAlt(ms, pos.lat, pos.lon)
+    const y = alt >= 0 ? SKY.hz - (alt / scale) * (SKY.hz - SKY.top) : SKY.hz + Math.min(SKY.floor - SKY.hz, (-alt / 50) * (SKY.floor - SKY.hz))
+    return { x: ((ms - t.d0) / span) * SKY.w, y, alt }
+  }
+  const path = useMemo(() => { let up = '', down = ''; for (let i = 0; i <= 96; i++) { const p = xy(t.d0 + (span * i) / 96); const seg = `${p.x.toFixed(1)},${p.y.toFixed(1)} `; if (p.alt >= -0.9) up += seg; down += seg } return { up, down } }, [t.d0, pos.lat.toFixed(2), pos.lon.toFixed(2)])
+  const has = T !== null && T !== undefined
+  // First show: the sun starts on the horizon where it rises and travels to where it is now.
+  const at = has ? xy(live ? T : (t.rise ?? t.dawn ?? T)) : null
+  const now = has ? xy(T) : null
+  const light = has ? lightOf(now.alt) : 'day'
+  const glow = has ? Math.max(0, Math.min(1, (now.alt + 6) / 8)) : 1
+  const tick = ms => (ms === null ? null : ((ms - t.d0) / span) * SKY.w)
+  const rx = tick(t.rise), sx = tick(t.set)
+  const label = has ? `The sun is ${now.alt >= 0 ? `${Math.round(now.alt)}° above` : `${Math.round(-now.alt)}° below`} the horizon at ${timeOf(T)}` : 'The path of the sun today'
+  return html`<svg class=${`sky ${light} ${live ? 'live' : ''}`} viewBox=${`0 0 ${SKY.w} ${SKY.h}`} role="img" aria-label=${label} preserveAspectRatio="none">
+    <rect class="sky-night" width=${SKY.w} height=${SKY.hz} />
+    <rect class="sky-dusk" width=${SKY.w} height=${SKY.hz} style=${`opacity:${light === 'dark' ? 0 : light === 'twilight' ? 0.9 : Math.max(0, 1 - glow)}`} />
+    <rect class="sky-day" width=${SKY.w} height=${SKY.hz} style=${`opacity:${light === 'day' ? Math.min(1, 0.35 + glow) : 0}`} />
+    <g class="sky-stars" style=${`opacity:${light === 'dark' ? 1 : light === 'twilight' ? 0.35 : 0}`}>${STARS.map(([x, y, r], i) => html`<circle key=${i} cx=${x} cy=${y} r=${r} />`)}</g>
+    <polyline class="sky-path-down" points=${path.down} />
+    <polyline class="sky-path" points=${path.up} />
+    ${has && html`<g class="sky-sun" style=${`transform:translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px)`}>
+      <circle class="halo" r="15" style=${`opacity:${0.15 + glow * 0.4}`} /><circle class="disc" r="7.5" />
+    </g>`}
+    <rect class="sky-ground" y=${SKY.hz} width=${SKY.w} height=${SKY.h - SKY.hz} />
+    <line class="sky-hz" x1="0" x2=${SKY.w} y1=${SKY.hz} y2=${SKY.hz} />
+    ${rx !== null && html`<g><line class="sky-tick" x1=${rx} x2=${rx} y1=${SKY.hz - 5} y2=${SKY.hz + 5} /><text class="sky-lab" x=${Math.max(18, rx)} y=${SKY.hz + 18} text-anchor="middle">${timeOf(t.rise)}</text></g>`}
+    ${sx !== null && html`<g><line class="sky-tick" x1=${sx} x2=${sx} y1=${SKY.hz - 5} y2=${SKY.hz + 5} /><text class="sky-lab" x=${Math.min(SKY.w - 18, sx)} y=${SKY.hz + 18} text-anchor="middle">${timeOf(t.set)}</text></g>`}
+    ${has && html`<text class="sky-alt" x=${SKY.w - 6} y="14" text-anchor="end">${now.alt >= 0 ? `${Math.round(now.alt)}° up` : `${Math.round(-now.alt)}° below`}</text>`}
+  </svg>`
+}
+
 export function DayLight({ app }) {
   const { model, date, T } = app
   const pos = posAt(model, noonOf(date))
@@ -83,6 +128,7 @@ export function DayLight({ app }) {
   }
   return html`<div class="daylight" title="Astronomical times. Mountains and fjord walls hide the sun earlier.">
     <p class="dl-line"><${Icon} name="sun" size=${16} /><span>${line}${name ? html` <span class="mute">· around ${name}</span>` : ''}</span></p>
+    <${Safe}><${Sky} t=${t} pos=${pos} T=${isNow ? T : null} /><//>
     <div class="dl-bar" style=${`background:${lightGradient(t)}`} role="img" aria-label="Daylight across the day">${isNow && html`<i style=${`left:${nowPct.toFixed(1)}%`}></i>`}</div>
     <div class="dl-scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
     ${nowLine && html`<p class="dl-now">${nowLine}${t.noonAlt < 8 ? html` <span class="mute">· the sun only reaches ${Math.max(0, Math.round(t.noonAlt))}° above the horizon</span>` : ''}</p>`}
@@ -211,6 +257,66 @@ function Aurora({ app }) {
 }
 
 /** Shown under the day header on Today. */
+/** One line of weather for the scheduled position at T: what the chip on the map shows. */
+export function weatherNow(model, st, T) {
+  const pos = st.position || posAt(model, T)
+  if (!pos || !isFinite(pos.lat)) return null
+  const hit = WX.forecast(pos.lat, pos.lon)
+  const w = hit ? WX.at(hit.data, T) : null
+  return { pos, w, fetched: hit?.fetched || 0, light: lightOf(sunAlt(T, pos.lat, pos.lon)), name: placeName(model, pos) }
+}
+const skyIcon = (w, light) => { const k = w ? WX.skyKind(w.sym) : ''; return k === 'clear' ? (light === 'dark' ? 'moon' : 'sun') : k === 'snow' || k === 'sleet' ? 'snow' : k === 'rain' ? 'rain' : 'weather' }
+export function WeatherChip({ app }) {
+  useWx()
+  const n = weatherNow(app.model, app.st, app.T)
+  if (!n) return null
+  return html`<button class=${`wxchip ${n.light}`} onClick=${() => app.open({ type: 'weather' })} aria-label=${n.w ? `Weather: ${deg(n.w.temp)}, ${WX.skyWord(n.w.sym)}. Open the forecast.` : 'Open the weather forecast'}>
+    <${Icon} name=${skyIcon(n.w, n.light)} size=${18} />${n.w ? html`<b>${deg(n.w.temp)}</b><span>${WX.skyWord(n.w.sym)}</span>` : html`<span>Weather</span>`}</button>`
+}
+/** The weather page: now at the scheduled position, the sun, the hours of this day and the days ahead. */
+export function WeatherBody({ app }) {
+  useWx()
+  const { model, st, T, date } = app
+  const n = weatherNow(model, st, T)
+  const days = app.tripDates.filter(d => d >= app.today).slice(0, 9).map(d => {
+    const pos = posAt(model, noonOf(d))
+    const hit = pos && WX.forecast(pos.lat, pos.lon)
+    const d0 = toMs(d)
+    const hours = (hit?.data || []).filter(x => x.t >= d0 + 7 * 3600000 && x.t <= d0 + 21 * 3600000 && typeof x.temp === 'number')
+    const mid = hit ? WX.at(hit.data, noonOf(d)) : null
+    const sun = pos ? sunTimes(d, pos.lat, pos.lon) : null
+    return { d, pos, name: placeName(model, pos), mid, lo: hours.length ? Math.min(...hours.map(x => x.temp)) : null, hi: hours.length ? Math.max(...hours.map(x => x.temp)) : null, wind: hours.length ? Math.max(...hours.map(x => x.wind || 0)) : null, mm: hours.reduce((a, x) => a + (x.mm || 0) * (x.h === 1 ? 1 : 0), 0), sun }
+  })
+  const f = n?.w ? WX.feels(n.w.temp, n.w.wind) : null
+  const stale = n?.fetched && Date.now() - n.fetched > 6 * 3600000
+  return html`<div class="stack wxpage">
+    ${n?.w ? html`<div class="wx-now">
+      <span class=${`wx-ic ${n.light}`}><${Icon} name=${skyIcon(n.w, n.light)} size=${34} /></span>
+      <div><b class="wx-temp">${deg(n.w.temp)}</b><span class="wx-sky">${WX.skyWord(n.w.sym) || '–'}</span></div>
+      <dl class="wx-facts">
+        ${f !== null && n.w.temp - f >= 1.5 && html`<div><dt>Feels like</dt><dd>${deg(f)}</dd></div>`}
+        ${typeof n.w.wind === 'number' && html`<div><dt>Wind</dt><dd>${Math.round(n.w.wind)} m/s</dd></div>`}
+        ${n.w.mm !== null && html`<div><dt>${/snow|sleet/.test(WX.skyKind(n.w.sym)) ? 'Snow or sleet' : 'Rain'}</dt><dd>${(n.w.mm / n.w.h).toFixed(1)} mm/h</dd></div>`}
+        ${typeof n.w.cloud === 'number' && html`<div><dt>Cloud</dt><dd>${Math.round(n.w.cloud)}%</dd></div>`}
+      </dl></div>
+      <p class="mute small">${timeOf(T)} ${fmtDate(dateOf(T)).slice(0, 5)}${n.name ? ` · around ${n.name}` : ''} · where the plan puts us, not a live location.${stale ? ` Fetched ${fmtDate(dateOf(n.fetched)).slice(0, 5)} ${timeOf(n.fetched)}; it refreshes when there is a signal.` : ''}</p>`
+      : html`<p class="note"><${Icon} name="offline" size=${17} /><span>No forecast for this moment yet. It needs a connection once, and reaches about nine days ahead.</span></p>`}
+    <${Safe}><${Alerts} app=${app} /><//>
+    <${Safe}><${DayLight} app=${app} /><//>
+    <${Safe}><${Forecast} app=${app} /><//>
+    <section class="detail-sec">
+      <h3>The days ahead</h3>
+      <ul class="wx-days">${days.map(x => html`<li key=${x.d} class=${x.d === date ? 'on' : ''}><button onClick=${() => { app.goDate(x.d); }}>
+        <span class="wx-d"><b>${weekday(x.d, true)}</b> ${fmtDate(x.d).slice(0, 5)}<small>${x.name || ''}</small></span>
+        <span class="wx-di"><${Icon} name=${skyIcon(x.mid, 'day')} size=${20} /></span>
+        ${x.lo !== null ? html`<span class="wx-r"><span class="wx-hl"><b>${deg(x.hi)}</b> / ${deg(x.lo)}</span><small>${[x.mid ? WX.skyWord(x.mid.sym) : '', x.wind >= 8 ? `wind ${Math.round(x.wind)} m/s` : '', x.mm >= 1 ? `${x.mm.toFixed(0)} mm` : ''].filter(Boolean).join(' · ')}</small></span>` : html`<span class="wx-r mute"><small>no forecast yet</small></span>`}
+        <span class="wx-s">${x.sun && x.sun.rise ? html`<${Icon} name="sun" size=${13} />${timeOf(x.sun.rise)}–${timeOf(x.sun.set)}` : ''}</span>
+      </button></li>`)}</ul>
+      <p class="field-hint">Each day is forecast for where the plan puts us at midday, 07:00–21:00. Tap a day to look at it. Forecast by MET Norway.</p>
+    </section>
+  </div>`
+}
+
 export function Outlook({ app }) {
   useWx()
   const { model, date } = app
