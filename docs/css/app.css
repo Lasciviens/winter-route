@@ -858,3 +858,16 @@ input.timein.partial { border-color: var(--warn); }
 .wr-sug.warn { opacity: 0.8; }
 .sug-town { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .sug-town + .sug-town { margin-top: 10px; }
+
+/* ── the map alone on the screen ── */
+.shell.full .panel, .shell.full .tabbar { display: none; }
+.shell.full .stage { inset: 0; }
+.shell.full { --ph: 0px; --tab: 0px; }
+.fullbar { position: absolute; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); }
+.fullbar-time { display: grid; line-height: 1.05; flex: none; }
+.fullbar-time b { font-size: 1.12rem; font-weight: 780; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.fullbar-time span { font-size: 0.6rem; font-weight: 750; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ok); }
+.fullbar-what { flex: 1; min-width: 0; font-size: 0.84rem; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell.full .poslabel { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
+.shell.full .toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
+.shell.full .pickbar { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
