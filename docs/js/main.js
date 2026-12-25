@@ -87,6 +87,7 @@ function App() {
   const [pick, setPick] = useState(null)
   const [dates, setDates] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [fullRaw, setFull] = useState(false) // the map alone on the screen, on a phone
   const [theme, setThemeRaw] = useState(() => lsGet('wr.theme', 'auto'))
   const setTheme = t => { setThemeRaw(t); lsSet('wr.theme', t); applyTheme(t) }
   const [awake, setAwakeRaw] = useState(() => lsGet('wr.awake', '1') === '1')
@@ -176,8 +177,9 @@ function App() {
     ctl.current = c
     return () => { c.destroy(); ctl.current = null }
   }, [S.store.signedIn])
-  const sheetH = wide ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
-  useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: sheetH + 66, left: 46, right: 74 }) }, [wide, sheetH])
+  const full = fullRaw && !wide && tab === 'map'
+  const sheetH = wide || full ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
+  useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: full ? 124 : sheetH + 66, left: 46, right: 74 }) }, [wide, sheetH, full])
   // What can be seen from the window on the selected day's journeys, as dots beside the line.
   const sights = useMemo(() => {
     const d0 = toMs(date), d1 = toMs(addDays(date, 1))
@@ -195,7 +197,7 @@ function App() {
   const suggest = useMemo(() => { try { return suggestionsFor(model, date).filter(x => !x.missed && x.open.s !== 'closed').map(x => ({ id: x.place.id, name: x.place.n, lon: x.place.lon, lat: x.place.lat, icon: placeIcon(x.place), rank: x.place.pr, tone: x.open.tone })) } catch { return [] } }, [model, date, pv])
   const doneSig = model.entries.reduce((n, e) => n + (e.did ? 1 : 0), 0)
   useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow, suggest }) }, [md, st, selected, sightsNow, suggest, doneSig, S.store.signedIn, mapState.ready])
-  useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab])
+  useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab, full])
   useEffect(() => {
     const c = ctl.current
     if (!c || !cam.follow) return
@@ -225,7 +227,7 @@ function App() {
   const setBase = b => { setBaseRaw(b); lsSet('wr.base2', b); ctl.current?.setBase(b) }
 
   // ── actions shared with the views ──
-  const setTab = t => { setTabRaw(t); if (t === 'map') setSheet('peek'); else if (t === 'today' && sheet === 'peek') setSheet('half') }
+  const setTab = t => { setTabRaw(t); if (t !== 'map') setFull(false); if (t === 'map') setSheet('peek'); else if (t === 'today' && sheet === 'peek') setSheet('half') }
   const open = m => setModal(m)
   openRef.current = open; dateRef.current = date
   const close = () => setModal(null)
@@ -319,7 +321,7 @@ function App() {
     return null
   })()
 
-  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''}`}>
+  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''} ${full ? 'full' : ''}`}>
     <div class="stage">
       <div class="map" ref=${mapEl} aria-label="Map of the planned route"></div>
       ${!mapState.ok && html`<div class="mapnote solid"><${Icon} name="map" size=${18} />${mapState.reason || 'The map is not available.'}</div>`}
@@ -347,12 +349,21 @@ function App() {
           ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 }))}>${label}</button>`)}
         </div>
         ${bearing !== 0 && html`<button class="mapbtn round" aria-label="Rotate the map north up" onClick=${() => ctl.current?.resetNorth()}><span style=${`display:inline-block;transform:rotate(${-bearing}deg)`}><${Icon} name="up" size=${18} /></span></button>`}
-        ${!wide && html`<button class="mapbtn round" aria-label=${peek ? 'Show the day panel' : 'Full-screen map'} onClick=${() => setTab(peek ? 'today' : 'map')}><${Icon} name=${peek ? 'collapse' : 'expand'} size=${18} /></button>`}
+        ${!wide && (tab === 'map'
+          ? html`<button class="mapbtn round" aria-pressed=${full} aria-label=${full ? 'Leave the full-size map' : 'Full-size map'} onClick=${() => setFull(!full)}><${Icon} name=${full ? 'collapse' : 'expand'} size=${18} /></button>`
+          : html`<button class="mapbtn round" aria-label="Bigger map" onClick=${() => setTab('map')}><${Icon} name="expand" size=${18} /></button>`)}
       </div>
       <${Safe}><${WeatherChip} app=${app} /><//>
       ${st.position && html`<p class="poslabel" aria-live="off"><span class=${st.position.certain ? 'dot on' : 'dot'}></span>${st.position.certain ? 'Scheduled position' : 'Schedule only'} · ${st.position.label}</p>`}
       ${pick && html`<div class="pickbar"><span><${Icon} name="pin" size=${18} />Tap the map where the place is</span><button class="btn small" onClick=${() => { const cb = pick.cb; setPick(null); cb(null) }}>Cancel</button></div>`}
     </div>
+
+    ${full && html`<div class="fullbar">
+      <button class="fullbar-time" onClick=${() => open({ type: 'time' })} aria-label=${`Selected time ${hm(curMin)}. Tap to type a time.`}><b>${hm(curMin)}</b><span>${view.follow ? 'now' : 'preview'}</span></button>
+      <span class="fullbar-what">${sum.text}</span>
+      <button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button>
+      <button class="btn small ghost" onClick=${() => setFull(false)} aria-label="Leave the full-size map"><${Icon} name="collapse" size=${16} /></button>
+    </div>`}
 
     <section class="panel" ref=${sheetEl} aria-label="Day panel">
       ${!wide && panelTab === 'today' && html`<div class="grab" onPointerDown=${dragSheet} role="button" tabindex="0" aria-label="Resize the panel" onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab(peek ? 'today' : 'map') } }}><i></i></div>`}
@@ -373,7 +384,7 @@ function App() {
       </div>
     </section>
 
-    ${(tab === 'today' || tab === 'map') && !pick && (wide || peek || sheet === 'half') && html`<button class="fab" onClick=${addNew} aria-label="Add to the plan"><${Icon} name="plus" size=${26} /></button>`}
+    ${(tab === 'today' || tab === 'map') && !pick && !full && (wide || peek || sheet === 'half') && html`<button class="fab" onClick=${addNew} aria-label="Add to the plan"><${Icon} name="plus" size=${26} /></button>`}
 
     <nav class="tabbar" aria-label="Sections">
       ${[['today', 'Today', 'today'], ['map', 'Map', 'map'], ['plan', 'Plan', 'plan'], ['bag', 'Bag', 'bag'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
