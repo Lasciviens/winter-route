@@ -351,7 +351,7 @@ export function EntryDetail({ app, id, onClose }) {
     <div class="detail-top">
       <span class=${`detail-ic ${e.type === 'transport' ? `mode-${e.mode}` : `cat-${e.cat || e.type}`}`}><${Icon} name=${entryIcon(e)} size=${22} /></span>
       <div>
-        <p class="kicker">${catLabel(e)}${e.line && e.type === 'transport' ? ` · ${e.line}` : ''}${e.operator ? ` · ${e.operator}` : ''}</p>
+        <p class="kicker">${catLabel(e)}${e.line && e.type === 'transport' && e.line !== catLabel(e) ? ` · ${e.line}` : ''}${e.operator ? ` · ${e.operator}` : ''}</p>
         ${e.type === 'transport' && e.s !== null && html`<p class="detail-times"><b>${timeOf(e.s)}</b> ${e.from?.name}${e.from?.detail ? html` <small>${e.from.detail}</small>` : ''}<br /><b>${timeOf(e.e)}</b> ${e.to?.name}${e.to?.detail ? html` <small>${e.to.detail}</small>` : ''}${dateOf(e.e) !== dateOf(e.s) ? html` <small>${fmtDate(dateOf(e.e))}</small>` : ''}</p>
           <p class="mute">${weekday(e.date)} ${fmtDate(e.date)} · ${fmtDur(e.dur)}${e.group ? ` · ${e.group}, leg ${e.leg}` : ''}</p>`}
         ${e.type === 'visit' && html`<p class="detail-times">${e.s !== null ? html`<b>${timeOf(e.s)}–${timeOf(e.e)}</b> · ${fmtDur(e.dur)}` : e.date ? 'Any time that day' : 'No date yet'}</p>

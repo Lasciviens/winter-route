@@ -10,7 +10,7 @@ import { TomorrowCard, Journal } from './views-road.js'
 import { Suggestions, OpenLine, Rank, rankOf, openIssue } from './views-places.js'
 
 const mins = ms => Math.max(0, Math.round(ms / 60000))
-const lineName = e => [modeWord(e.mode), e.line && e.line !== modeWord(e.mode) ? e.line : ''].filter(Boolean).join(' ')
+const lineName = e => e.line || modeWord(e.mode)
 
 // ── weather (optional; never blocks the plan) ───────────────────────────────
 const WX = { clearsky: 'Clear', fair: 'Fair', partlycloudy: 'Partly cloudy', cloudy: 'Cloudy', fog: 'Fog', lightrain: 'Light rain', rain: 'Rain', heavyrain: 'Heavy rain', lightsnow: 'Light snow', snow: 'Snow', heavysnow: 'Heavy snow', sleet: 'Sleet', lightsleet: 'Light sleet', heavysleet: 'Heavy sleet', rainshowers: 'Rain showers', lightrainshowers: 'Light rain showers', heavyrainshowers: 'Heavy rain showers', snowshowers: 'Snow showers', lightsnowshowers: 'Light snow showers', heavysnowshowers: 'Heavy snow showers', sleetshowers: 'Sleet showers', lightsleetshowers: 'Light sleet showers' }

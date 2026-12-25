@@ -60,6 +60,20 @@ function normStops(e, route) {
   return stops
 }
 
+/** What a journey is called on screen: the kind of transport, never a line number. */
+export function plainLine(d) {
+  const all = `${d.line || ''} ${d.operator || ''} ${d.title || ''}`
+  if (d.mode === 'ship') return /hurtigruten/i.test(all) ? 'Hurtigruten' : /havila/i.test(all) ? 'Havila' : 'Ship'
+  if (d.mode === 'boat') return /cruise/i.test(all) ? 'Fjord cruise' : /ferry|ferje/i.test(all) ? 'Ferry' : 'Boat'
+  return { train: 'Train', bus: 'Bus', walk: 'Walk' }[d.mode] || 'Journey'
+}
+function plainTitle(d, label) {
+  const t = String(d.title || '').trim(), raw = String(d.line || '').trim()
+  const rest = raw && t.toLowerCase().startsWith(raw.toLowerCase() + ' ') ? t.slice(raw.length).trim() : (/^[A-Z]{1,4}\s?\d{1,4}\s/.exec(t) ? t.replace(/^[A-Z]{1,4}\s?\d{1,4}\s+/, '') : null)
+  if (rest === null) return t || `${label} ${d.from?.name || ''} → ${d.to?.name || ''}`
+  return new RegExp('^' + label + '\\b', 'i').test(rest) ? rest : `${label} ${rest}`
+}
+
 function normEntry(doc, routes) {
   const d = doc.data || {}
   const e = { ...d, id: doc.id, rev: doc.rev }
@@ -67,6 +81,9 @@ function normEntry(doc, routes) {
   e.active = e.status !== 'cancelled' && e.status !== 'skipped'
   e.s = null; e.e = null
   if (d.type === 'transport') {
+    e.code = d.line || ''
+    e.line = plainLine(d)
+    e.title = plainTitle(d, e.line)
     e.s = toMs(d.dep); e.e = toMs(d.arr)
     if (!isFinite(e.s) || !isFinite(e.e) || e.e <= e.s) { e.s = null; e.e = null; e.broken = true } else {
       e.date = dateOf(e.s)

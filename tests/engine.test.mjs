@@ -36,7 +36,8 @@ test('a transfer shows total time, time left and usable time', () => {
   assert.equal(s.now.kind, 'transfer'); assert.equal(s.now.totalMin, 30); assert.equal(Math.round(s.now.leftMs / 60000), 20); assert.equal(s.now.usableMin, 10)
 })
 test('an on-board snack is fine; an hour before a departure is not', () => {
-  assert.equal(model.byId.get('e-snack').onboardOf.line, 'T1')
+  assert.equal(model.byId.get('e-snack').onboardOf.line, 'Train')
+  assert.equal(model.byId.get('e-train').title, 'Train A → C'); assert.equal(model.byId.get('e-train').code, 'T1'); assert.equal(model.byId.get('e-bus').title, 'Bus C → D')
   assert.equal(dayPlan(model, '2030-01-02').issues.size, 0)
   const fit = checkFit(model, { cat: 'cafe', date: '2030-01-02', start: '12:05', dur: 60 })
   assert.equal(fit.ok, false); assert.equal(fit.end, '13:05'); assert.equal(fit.availMin, 15)

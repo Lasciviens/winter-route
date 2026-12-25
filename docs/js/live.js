@@ -46,7 +46,7 @@ export async function lookup(e, nowMs = Date.now()) {
     for (const p of places) {
       const b = await gql(BOARD, { id: p.place.id, start: new Date(e.s - 180000).toISOString() })
       const same = (b?.stopPlace?.estimatedCalls || []).filter(c => Math.abs(ms(c.aimedDepartureTime) - e.s) < 60000 && want.includes(c.serviceJourney?.line?.transportMode))
-      const code = String(e.line || '').trim().toLowerCase()
+      const code = String(e.code || e.line || '').trim().toLowerCase()
       const dest = String(e.headsign || e.to?.name || '').trim().toLowerCase().split(/\s+/)[0]
       depCall = same.find(c => (c.serviceJourney?.line?.publicCode || '').toLowerCase() === code)
         || (same.length === 1 && dest && (same[0].destinationDisplay?.frontText || '').toLowerCase().includes(dest) ? same[0] : null)

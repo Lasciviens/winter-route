@@ -451,7 +451,7 @@ const entryFacts = e => {
   const D = e.details || {}
   return [D.booking && ['Booking', D.booking], D.seat && ['Seats', D.seat], D.cabin && [e.mode === 'ship' ? 'Cabin' : 'Seating', D.cabin], D.platform && ['Platform', D.platform], D.checkin && ['Check-in', D.checkin], D.checkout && ['Check-out', D.checkout], D.boarding && ['Latest boarding', D.boarding], e.resTime && ['Reservation', e.resTime]].filter(Boolean)
 }
-const haystack = e => [e.title, e.line, e.operator, e.vehicle, e.notes, e.hours, e.area, e.from?.name, e.to?.name, e.place?.name, e.place?.address, e.arrive, e.board?.text, ...Object.values(e.details || {}), ...(e.stops || []).map(s => s.name)].filter(v => typeof v === 'string').join(' \n ').toLowerCase()
+const haystack = e => [e.title, e.line, e.code, e.operator, e.vehicle, e.notes, e.hours, e.area, e.from?.name, e.to?.name, e.place?.name, e.place?.address, e.arrive, e.board?.text, ...Object.values(e.details || {}), ...(e.stops || []).map(s => s.name)].filter(v => typeof v === 'string').join(' \n ').toLowerCase()
 export function WalletBody({ app }) {
   const { model } = app
   const [q, setQ] = useState('')
