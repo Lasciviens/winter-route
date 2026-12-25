@@ -182,7 +182,7 @@ export class MapController {
     if (!this.ok || !this.loaded || !this.map.getSource('wr-all')) return
     const { md, st } = d
     const map = this.map
-    const allSig = md.all.map(a => a.entryId + (a.today ? 't' : 'n') + a.coords.length).join('|')
+    const allSig = md.all.map(a => a.entryId + (a.today ? 't' : 'n') + (a.part || '') + a.coords.length + '@' + a.coords[0][0].toFixed(3)).join('|')
     if (allSig !== this.sig.all) { this.sig.all = allSig; map.getSource('wr-all').setData(fc(md.all.map(a => line(a.coords, { entryId: a.entryId, mode: a.mode, today: a.today })))) }
     map.getSource('wr-day').setData(fc(md.day.filter(s => s.coords.length > 1).map(s => line(s.coords, { entryId: s.entryId, mode: s.mode, state: s.state }))))
     const stopSig = md.stops.map(s => s.entryId + s.name + (s.passed ? 1 : 0)).join('|') + '#' + (st?.now?.nextStop?.name || '')

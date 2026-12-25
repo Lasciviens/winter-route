@@ -567,6 +567,10 @@ export function mapData(model, date, T) {
       all.push({ entryId: j.id, mode: j.mode, coords: route.line.c, today })
       if (today) {
         const f0 = j.s >= d0 ? 0 : fAt(model, j, d0), f1 = j.e <= d1 ? 1 : fAt(model, j, d1)
+        // A journey over several days: only this day's stretch is drawn bold, so the
+        // stretches before and after it are kept as calmer lines of their own.
+        if (f0 > 0.0005) { const c = route.line.slice(0, f0); if (c.length > 1) all.push({ entryId: j.id, mode: j.mode, coords: c, today: false, part: 'before' }) }
+        if (f1 < 0.9995) { const c = route.line.slice(f1, 1); if (c.length > 1) all.push({ entryId: j.id, mode: j.mode, coords: c, today: false, part: 'after' }) }
         const fNow = clamp(T <= j.s ? 0 : T >= j.eEst ? 1 : journeyAt(model, j, T).f, f0, f1)
         const cur = j.s <= T && T < j.eEst
         if (fNow > f0) day.push({ entryId: j.id, mode: j.mode, state: 'covered', coords: route.line.slice(f0, fNow), quality: route.quality })
@@ -626,6 +630,12 @@ export function mapData(model, date, T) {
       const m = route.line.pointAt((f0 + f1) / 2), a = route.line.pointAt(f0), b = route.line.pointAt(f1)
       const alts = [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(f0 + (f1 - f0) * k); return [q.lon, q.lat] })
       legs.push({ entryId: j.id, mode: j.mode, label: j.line || j.vehicle || '', lon: m.lon, lat: m.lat, alts, a: [a.lon, a.lat], b: [b.lon, b.lat], today })
+      // ...and a badge of its own for the longer stretch that belongs to another day
+      const [g0, g1] = f0 > 1 - f1 ? [0, f0] : [f1, 1]
+      if (today && g1 - g0 > 0.08) {
+        const gm = route.line.pointAt((g0 + g1) / 2), ga = route.line.pointAt(g0), gb = route.line.pointAt(g1)
+        legs.push({ entryId: j.id, mode: j.mode, label: j.line || j.vehicle || '', lon: gm.lon, lat: gm.lat, alts: [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(g0 + (g1 - g0) * k); return [q.lon, q.lat] }), a: [ga.lon, ga.lat], b: [gb.lon, gb.lat], today: false })
+      }
     }
   }
   const dm = ms => { const d = dateOf(ms); return `${d.slice(8, 10)}.${d.slice(5, 7)}` }

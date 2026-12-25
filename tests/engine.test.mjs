@@ -62,3 +62,27 @@ test('bag copy rules and paired personal items', () => {
   const g = groupBag(src, ['Other'])[0]
   assert.equal(g.rows.length, 2); assert.equal(g.rows[0].pair, true); assert.equal(g.rows[0].items.length, 2); assert.equal(g.packed, 2)
 })
+
+test('a journey over two days keeps its whole line on the map on both days', () => {
+  const night = buildModel([docs[0], { id: 'e-night', kind: 'entry', rev: 1, data: { type: 'transport', mode: 'ship', vehicle: 'MS Night', title: 'A → C overnight', dep: '2030-01-02T22:00', arr: '2030-01-03T02:00', route: 'route:l', from: { name: 'A', lat: 60, lon: 10 }, to: { name: 'C', lat: 60.1, lon: 10.1 } } }])
+  const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6
+  const ends = c => [c[0], c[c.length - 1]]
+  const first = mapData(night, '2030-01-02', toMs('2030-01-02T12:00'))
+  const bold = first.day.filter(s => s.entryId === 'e-night')
+  assert.equal(bold.length, 1); assert.equal(bold[0].state, 'upcoming')
+  assert.ok(same(ends(bold[0].coords)[0], [10, 60]), 'this evening starts at the quay')
+  const rest = first.all.filter(a => a.entryId === 'e-night' && !a.today)
+  assert.equal(rest.length, 1, 'the stretch after midnight is still drawn, as a calmer line')
+  assert.equal(rest[0].part, 'after')
+  assert.ok(same(ends(rest[0].coords)[0], ends(bold[0].coords)[1]), 'it starts where this evening ends, with no gap')
+  assert.ok(same(ends(rest[0].coords)[1], [10.1, 60.1]), 'and runs to the destination')
+  const second = mapData(night, '2030-01-03', toMs('2030-01-03T01:00'))
+  const before = second.all.filter(a => a.entryId === 'e-night' && !a.today)
+  assert.equal(before.length, 1); assert.equal(before[0].part, 'before')
+  assert.ok(same(ends(before[0].coords)[0], [10, 60]) && same(ends(before[0].coords)[1], ends(rest[0].coords)[0]), 'on the second day the first evening stays visible')
+  assert.equal(second.legs.filter(l => l.entryId === 'e-night').length, 2, 'a badge on each stretch')
+  // a journey inside one day has nothing to add
+  const plain = mapData(model, '2030-01-02', toMs('2030-01-02T10:15'))
+  assert.equal(plain.all.filter(a => a.entryId === 'e-train').length, 1)
+  assert.equal(plain.legs.filter(l => l.entryId === 'e-train').length, 1)
+})
