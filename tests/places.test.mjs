@@ -53,6 +53,20 @@ test('places are offered for the town and the day, and what is planned is recogn
   assert.equal(P.openOn(TOWN[0], '2031-03-09'), null)
 })
 
+test('what we picked ourselves is offered first, with its start time and booking page kept', async () => {
+  const own = { id: 'x-boat', n: 'Boat trip', city: 'Xby', lat: 61.5, lon: 9.49, cat: 'attraction', pr: 3, dur: 240, what: 'A trip.', indoor: false, mine: true, start: '10:00', link: 'https://example.org/trip', open: { '03-02': ['unknown', ''], '03-03': ['closed', ''] }, year: 2031, conf: 'low' }
+  P.loadPlaces([...TOWN, own])
+  const model = buildModel(docs)
+  assert.equal(P.suggestionsFor(model, '2031-03-02').filter(s => s.place.city === 'Xby')[0].place.id, 'x-boat', 'first although its opening is not confirmed and its priority is low')
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wr-')), 'n.json')
+  fs.writeFileSync(f, JSON.stringify([own, { ...own, id: 'x-bad', link: 'javascript:alert(1)', start: '25:00', mine: 0 }]))
+  const { places } = tidy([f])
+  assert.equal(places.find(p => p.id === 'x-boat').link, 'https://example.org/trip'); assert.equal(places.find(p => p.id === 'x-boat').start, '10:00'); assert.equal(places.find(p => p.id === 'x-boat').mine, true)
+  const bad = places.find(p => p.id === 'x-bad')
+  assert.ok(!('link' in bad) && !('start' in bad) && !('mine' in bad), 'only an https link and a real clock time are kept')
+})
+
 test('a place open only while we are elsewhere is marked as missed', () => {
   P.loadPlaces(TOWN)
   // in Xby only from 17:00: the museum (11:00–15:00) cannot be reached, the park can

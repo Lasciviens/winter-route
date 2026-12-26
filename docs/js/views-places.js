@@ -14,7 +14,8 @@ export const placeIcon = p => p.icon || (p.cat === 'restaurant' || p.cat === 'ca
 /** The priority of a plan item: set on it, or taken from the place it is about. */
 export const rankOf = e => (e ? e.rank || (e.priority ? 1 : null) || placeFor(e)?.pr || null : null)
 
-export function Rank({ n, small = false }) {
+export function Rank({ n, small = false, mine = false }) {
+  if (mine) return html`<span class=${`rank r1 ${small ? 'small' : ''}`}><${Icon} name="attraction" size=${small ? 11 : 12} fill=${true} />Our pick</span>`
   if (!n || !RANKS[n]) return null
   return html`<span class=${`rank r${n} ${small ? 'small' : ''}`}>${n === 1 ? html`<${Icon} name="attraction" size=${small ? 11 : 12} fill=${true} />` : ''}${RANKS[n]}</span>`
 }
@@ -41,7 +42,7 @@ function addToPlan(app, p, date) {
   const id = S.newId('e')
   S.change(`Added “${p.n}” to ${dm(date)}`, () => S.put(id, 'entry', {
     type: 'visit', cat: p.cat === 'custom' ? 'attraction' : p.cat, title: p.n, date, plan: 'flexible', optional: true, status: 'planned', sort: Date.now() / 1000,
-    dur: p.dur || 60, ref: p.id, rank: p.pr, icon: placeIcon(p),
+    dur: p.dur || 60, ref: p.id, rank: p.mine ? 1 : p.pr, icon: placeIcon(p), ...(p.start ? { start: p.start } : {}), ...(p.link ? { link: p.link } : {}),
     place: { ...spot(p), ...(p.address ? { address: `${p.address}, ${p.city}` } : {}) },
     ...(o ? { hours: `${fmtDate(date)}: ${o.text}${o.hedge ? ` (${o.hedge})` : ''}. Source: ${p.src || 'our check'}.` } : {}),
   }))
@@ -55,8 +56,8 @@ function Card({ app, s, date }) {
     <div class="sug-main">
       <button class="sug-hit" onClick=${() => app.open({ type: 'place', pid: p.id, date })}>
         <span class="row-title">${p.n}</span>
-        <span class="sug-meta"><${Rank} n=${p.pr} small=${true} /><${OpenChip} o=${s.open} missed=${s.missed} /></span>
-        <span class="row-sub">${[`about ${fmtDur(p.dur)}`, p.indoor ? 'indoors' : 'outdoors', p.cost].filter(Boolean).join(' · ')}</span>
+        <span class="sug-meta"><${Rank} n=${p.pr} small=${true} mine=${p.mine} /><${OpenChip} o=${s.open} missed=${s.missed} /></span>
+        <span class="row-sub">${[p.start ? `starts ${p.start}` : '', `about ${fmtDur(p.dur)}`, p.indoor ? 'indoors' : 'outdoors', p.cost].filter(Boolean).join(' · ')}</span>
         <span class="sug-what">${p.what}</span>
       </button>
       <div class="btnrow">
@@ -105,13 +106,14 @@ function Facts({ p, date, year }) {
     <section class="detail-sec"><h3>What it is</h3><p>${p.what}</p></section>
     ${p.do && html`<section class="detail-sec"><h3>What to do</h3><p>${p.do}</p></section>`}
     <dl class="facts">
+      ${p.start && html`<div><dt>Starts</dt><dd>${p.start}</dd></div>`}
       <div><dt>Time to allow</dt><dd>about ${fmtDur(p.dur)}</dd></div>
       ${p.cost && html`<div><dt>Cost</dt><dd>${p.cost}</dd></div>`}
       <div><dt>Weather</dt><dd>${p.indoor ? 'Indoors: works in bad weather' : 'Outdoors: best in daylight and dry weather'}</dd></div>
       ${p.address && html`<div><dt>Address</dt><dd>${p.address}</dd></div>`}
     </dl>
     ${p.tips && html`<section class="detail-sec"><h3>Good to know</h3><p>${p.tips}</p></section>`}
-    ${p.why && html`<p class="note"><${Icon} name="people" size=${16} /><span><b>${RANKS[p.pr]}.</b> ${p.why}</span></p>`}
+    ${p.why && html`<p class="note"><${Icon} name="people" size=${16} /><span><b>${p.mine ? 'Our pick' : RANKS[p.pr]}.</b> ${p.why}</span></p>`}
     ${dates.length > 0 && html`<section class="detail-sec">
       <h3>Open on our days</h3>
       <ul class="opendays">${dates.map(d => { const o = openOn(p, d); return html`<li key=${d} class=${d === date ? 'on' : ''}><span>${weekday(d, true)} ${dm(d)}</span><${OpenChip} o=${o} /></li>` })}</ul>
@@ -133,7 +135,7 @@ export function PlaceBody({ app, pid, date, onClose }) {
       <span class=${`detail-ic sug-ic r${p.pr}`}><${Icon} name=${placeIcon(p)} size=${22} /></span>
       <div>
         <p class="kicker">${p.city} · ${catLabel({ type: 'visit', cat: p.cat })}</p>
-        <div class="row-tags"><${Rank} n=${p.pr} />${o && html`<${OpenChip} o=${o} />`}</div>
+        <div class="row-tags"><${Rank} n=${p.pr} mine=${p.mine} />${o && html`<${OpenChip} o=${o} />`}</div>
         <p class="mute">${weekday(date, true)} ${fmtDate(date)}</p>
       </div>
     </div>
@@ -149,6 +151,7 @@ export function PlaceBody({ app, pid, date, onClose }) {
       <div class="btnrow wrap">
         <button class="btn ghost small" onClick=${() => { onClose(); app.showOnMap(p) }}><${Icon} name="map" size=${16} />Show on map</button>
         <button class="btn ghost small" onClick=${() => app.open({ type: 'directions', place: spot(p) })}><${Icon} name="directions" size=${16} />Directions</button>
+        ${p.link && html`<a class="btn ghost small" href=${p.link} target="_blank" rel="noopener"><${Icon} name="link" size=${16} />Booking page</a>`}
       </div>
       ${mine.filter(e => e.date && e.date !== date).length > 0 && html`<p class="mute small">Also in the plan on ${mine.filter(e => e.date && e.date !== date).map(e => dm(e.date)).join(', ')}.</p>`}
     </section>

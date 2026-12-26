@@ -169,7 +169,9 @@ export function suggestionsFor(model, date) {
     out.push({ place: p, open, missed, otherDays: dates.filter(Boolean), window: c })
   }
   const rank = s => (s.missed ? 3 : ORDER[s.open.s] ?? 2)
-  return out.sort((a, b) => rank(a) - rank(b) || a.place.pr - b.place.pr || a.place.n.localeCompare(b.place.n))
+  // what we asked for ourselves comes first, unless it is closed or cannot be reached
+  const own = s => (s.place.mine && rank(s) < 2 ? 0 : 1)
+  return out.sort((a, b) => own(a) - own(b) || rank(a) - rank(b) || a.place.pr - b.place.pr || a.place.n.localeCompare(b.place.n))
 }
 
 /** The dates we have an opening note for, in order: for the table in a place's details. */
