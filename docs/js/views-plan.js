@@ -281,6 +281,7 @@ export function MoreView({ app }) {
       <h3 class="sec">This phone</h3>
       <p class="mute">Signing out removes the saved trip from this phone only. Unsent changes would be lost${S.store.outbox.size ? html` — <b>${S.store.outbox.size} waiting now</b>` : ''}.</p>
       <${ConfirmButton} label="Sign out on this phone" confirm="Tap again to sign out" cls="btn ghost danger" onConfirm=${() => S.signOut()} />
+      <p class="mute">App version ${app.release || ''}. <button class="linkbtn" onClick=${() => location.reload()}>Restart the app</button> to pick up a newer one.</p>
     </section>
   </div>`
 }

@@ -71,7 +71,8 @@ test('a place can carry a route of its own, drawn when it is offered and when it
   const { trackOf } = await import('../tools/build-places.mjs')
   const track = { mode: 'boat', km: 12.34, line: [[9.49, 61.5], [9.52, 61.48], [9.55, 61.45]], spur: [[9.52, 61.48], [9.51, 61.47]], stops: [{ n: 'Far quay', lat: 61.45, lon: 9.55, note: 'photo stop' }, { n: '', lat: 1, lon: 1 }, { n: 'Nowhere', lat: 'x', lon: 2 }], note: 'Traced.' }
   const t = trackOf(track)
-  assert.equal(t.line.length, 3); assert.equal(t.spur.length, 2); assert.equal(t.km, 12.3)
+  assert.equal(t.line.length, 3); assert.deepEqual(t.spurs, [[[9.52, 61.48], [9.51, 61.47]]]); assert.equal(t.km, 12.3)
+  assert.equal(trackOf({ ...track, spurs: [[[9.5, 61.4], [9.6, 61.4]], [[1, 2]], 'x'] }).spurs.length, 2, 'side arms: the single one and every usable one of a list')
   assert.deepEqual(t.stops, [{ n: 'Far quay', lat: 61.45, lon: 9.55, note: 'photo stop' }], 'stops without a name or a position are dropped')
   assert.equal(trackOf({ line: [[9, 61]] }), null); assert.equal(trackOf({ line: [[9, 61], [9, 200]] }), null); assert.equal(trackOf(null), null)
   assert.equal(trackOf({ mode: 'rocket', line: [[9, 61], [9.1, 61]] }).mode, 'boat')
@@ -81,6 +82,9 @@ test('a place can carry a route of its own, drawn when it is offered and when it
   const offered = P.tracksFor(buildModel(docs), '2031-03-02')
   assert.equal(offered.length, 1); assert.equal(offered[0].planned, false); assert.equal(offered[0].id, 'x-tour'); assert.equal(offered[0].line.length, 3)
   assert.equal(P.tracksFor(buildModel(docs), '2031-03-03').length, 0, 'not drawn on a day it is closed')
+  // the plan takes us far out of town for the rest of the day: the route is still drawn
+  const away = [...docs.filter(d => d.id !== 'v1' && d.id !== 'v2'), { id: 'out', kind: 'entry', rev: 1, data: { type: 'visit', cat: 'attraction', title: 'Inn at the head of the fjord', date: '2031-03-02', start: '09:20', dur: 60, place: { name: 'Inn', lat: 61.2, lon: 10.4 } } }]
+  assert.equal(P.tracksFor(buildModel(away), '2031-03-02').length, 1, 'a stop far away does not hide the route')
   const withIt = [...docs, { id: 'trip', kind: 'entry', rev: 1, data: { type: 'visit', cat: 'attraction', title: 'Fjord trip', date: '2031-03-02', plan: 'flexible', status: 'planned', ref: 'x-tour', place: { name: 'Fjord trip', lat: 61.5, lon: 9.49 } } }]
   const planned = P.tracksFor(buildModel(withIt), '2031-03-02')
   assert.equal(planned.length, 1); assert.equal(planned[0].planned, true); assert.equal(planned[0].entryId, 'trip')
