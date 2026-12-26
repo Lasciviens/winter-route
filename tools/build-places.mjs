@@ -36,6 +36,7 @@ export function tidy(files) {
       what: clip(p.what, 230), ...(p.do ? { do: clip(p.do, 400) } : {}), ...(p.tips ? { tips: clip(p.tips, 340) } : {}), ...(p.why ? { why: clip(p.why, 220) } : {}),
       ...(p.cost ? { cost: clip(p.cost, 80) } : {}), indoor: !!p.indoor, open, ...(p.openNote ? { openNote: clip(p.openNote, 240) } : {}),
       ...(p.src ? { src: clip(p.src, 120) } : {}), year: +p.year || 2026, conf: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : 'low', ...(p.inPlan ? { aka: p.inPlan } : {}), ...(p.icon ? { icon: p.icon } : {}),
+      ...(typeof p.link === 'string' && /^https:\/\//.test(p.link) ? { link: p.link } : {}), ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(p.start || '') ? { start: p.start } : {}), ...(p.mine ? { mine: true } : {}),
     })
   }
   out.sort((a, b) => a.city.localeCompare(b.city) || a.pr - b.pr || a.n.localeCompare(b.n))
