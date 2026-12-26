@@ -7,6 +7,7 @@ import { planMove, DURATIONS, addMinutes } from './logic.js'
 import * as S from './store.js'
 import { Safe, Scenery, Live, SeaState } from './views-extra.js'
 import { AboutPlace, Rank, rankOf, openIssue } from './views-places.js'
+import { placeFor } from './places.js'
 
 const clean = o => { const out = {}; for (const [k, v] of Object.entries(o)) if (v !== '' && v !== null && v !== undefined && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) out[k] = v; return out }
 const dayLabel = d => `${weekday(d, true)} ${fmtDate(d)}`
@@ -389,7 +390,7 @@ export function EntryDetail({ app, id, onClose }) {
       <p><b>${place.name}</b>${place.address ? html`<br />${place.address}` : ''}${!hasCoords(place) ? html`<br /><span class="mute">No pin on the map yet.</span>` : ''}</p>
       ${e.hours && html`<p><span class="mute">Opening hours as noted:</span> ${e.hours}</p>`}
       ${hasCoords(place) && html`<div class="btnrow"><button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>
-        <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap(place) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
+        <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap({ ...place, name: e.title || place.name }, placeFor(e)?.track) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
     </section>`}
     ${e.type === 'visit' && html`<${Safe}><${AboutPlace} app=${app} e=${e} /><//>`}
     ${e.notes && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}

@@ -8,7 +8,9 @@ import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountd
 import { bagCount } from './logic.js'
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
-import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces } from './places.js'
+import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces, tracksFor } from './places.js'
+import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './paths.js'
+import { haversine } from './geo.js'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -87,6 +89,9 @@ function App() {
   const [pick, setPick] = useState(null)
   const [dates, setDates] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [goal, setGoal] = useState(null) // the place whose way is shown on the map: { name, lon, lat }
+  const [pathV, bumpPaths] = useReducer(n => n + 1, 0)
+  useEffect(() => onPaths(bumpPaths), [])
   const [fullRaw, setFull] = useState(false) // the map alone on the screen, on a phone
   const [theme, setThemeRaw] = useState(() => lsGet('wr.theme', 'auto'))
   const setTheme = t => { setThemeRaw(t); lsSet('wr.theme', t); applyTheme(t) }
@@ -170,6 +175,8 @@ function App() {
       onEntry: id => openEntryRef.current?.(id),
       onSuggest: pid => openRef.current?.({ type: 'place', pid, date: dateRef.current }),
       onSight: p => S.showToast(`${p.when} · ${p.name}. ${p.text}`, { long: true }),
+      onTrackStop: p => S.showToast(`${p.name}${p.note ? ` · ${p.note}` : ''}. On the way of “${p.tour}”.`, { long: true }),
+      onTrack: t => (t.entryId ? openEntryRef.current?.(t.entryId) : openRef.current?.({ type: 'place', pid: t.id, date: dateRef.current })),
       onMe: () => S.showToast('Scheduled position from the timetable. Not a live location.'),
       onPick: p => pickRef.current?.(p),
     })
@@ -179,7 +186,9 @@ function App() {
   }, [S.store.signedIn])
   const full = fullRaw && !wide && tab === 'map'
   const sheetH = wide || full ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
-  useEffect(() => { ctl.current?.setPadding(wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: full ? 124 : sheetH + 66, left: 46, right: 74 }) }, [wide, sheetH, full])
+  // The part of the map that the bars and the panel leave clear.
+  const padFor = (h, isFull) => (wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: isFull ? 124 : h + 66, left: 46, right: 74 })
+  useEffect(() => { ctl.current?.setPadding(padFor(sheetH, full)) }, [wide, sheetH, full])
   // What can be seen from the window on the selected day's journeys, as dots beside the line.
   const sights = useMemo(() => {
     const d0 = toMs(date), d1 = toMs(addDays(date, 1))
@@ -195,17 +204,30 @@ function App() {
   const sightsNow = useMemo(() => { const nx = sights.find(x => x.ms >= T - 180000 && x.ms <= T + 45 * 60000); return sights.map(x => ({ ...x, passed: x.ms < T - 180000, next: x === nx })) }, [sights, Math.floor(T / 60000)])
   // Places worth offering on the selected day, as small pins beside the ones in the plan.
   const suggest = useMemo(() => { try { return suggestionsFor(model, date).filter(x => !x.missed && x.open.s !== 'closed').map(x => ({ id: x.place.id, name: x.place.n, lon: x.place.lon, lat: x.place.lat, icon: placeIcon(x.place), rank: x.place.pr, tone: x.open.tone })) } catch { return [] } }, [model, date, pv])
+  // Routes that belong to places on this day (a boat tour's way through a fjord).
+  const tracks = useMemo(() => { try { return tracksFor(model, date) } catch { return [] } }, [model, date, pv])
+  // The walk to the place we picked, from where the plan puts us (never from a device location).
+  const nowK = st.now || {}
+  const pos = st.position
+  const here = pos && pos.lat !== null && pos.lat !== undefined && isFinite(pos.lat) && isFinite(pos.lon) && !(nowK.kind === 'journey' && !nowK.atStop) ? [+(+pos.lon).toFixed(5), +(+pos.lat).toFixed(5)] : null
+  const hereKey = here ? here.join() : ''
+  const path = useMemo(() => {
+    if (!goal || !here) return null
+    try { const p = pathBetween(here, [goal.lon, goal.lat]); return p ? { ...p, to: [goal.lon, goal.lat] } : null } catch { return null }
+  }, [goal, hereKey, pathV])
+  useEffect(() => { setGoal(null) }, [date])
   const doneSig = model.entries.reduce((n, e) => n + (e.did ? 1 : 0), 0)
-  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow, suggest }) }, [md, st, selected, sightsNow, suggest, doneSig, S.store.signedIn, mapState.ready])
+  useEffect(() => { ctl.current?.update({ md, st, selectedId: selected, sights: sightsNow, suggest, tracks, path }) }, [md, st, selected, sightsNow, suggest, tracks, path, doneSig, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab, full])
   useEffect(() => {
     const c = ctl.current
     if (!c || !cam.follow) return
     let f = null, key = ''
-    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), st.position ? [st.position.lon, st.position.lat] : null]
+    const mine = tracks.filter(t => t.planned)
+    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => t.line), st.position ? [st.position.lon, st.position.lat] : null]
     const travelToday = md.all.filter(a => a.today).map(a => a.entryId).join(',')
     if (cam.mode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
-    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.length}` }
+    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.length}|${mine.length}` }
     else {
       f = focusFor(model, st, date)
       const n = st.now || {}
@@ -213,7 +235,7 @@ function App() {
     }
     if (!f || !f.bounds) { f = { bounds: boundsOf(dayPts()) || boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[a.coords.length - 1]])), maxZoom: 12 }; key += '|fallback' }
     if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, cam.mode !== 'trip')
-  }, [cam.follow, cam.mode, cam.nonce, md, st, sheetH, wide, mapState.ready])
+  }, [cam.follow, cam.mode, cam.nonce, md, st, tracks, sheetH, wide, mapState.ready])
   // After "Next" (and a typed time): glide to where the plan puts us at that moment.
   // Close in for a stop or a place, wider while a journey is under way.
   useEffect(() => {
@@ -231,14 +253,29 @@ function App() {
   const open = m => setModal(m)
   openRef.current = open; dateRef.current = date
   const close = () => setModal(null)
-  const showOnMap = place => { setCam(c => ({ ...c, follow: false })); if (!wide) setTab('map'); ctl.current?.flyTo(place.lon, place.lat, 14.5) }
+  // Put a place in view together with the way there: its own route when it has one (a boat
+  // tour), otherwise the walk from where the plan puts us.
+  const aim = (place, track) => {
+    const c = ctl.current
+    if (!c) return
+    if (track && Array.isArray(track.line) && track.line.length > 1) { setGoal(null); c.frame(boundsOf([...track.line, ...(track.spur || [])]), 12.5, `track:${place.lon},${place.lat}`, true); return }
+    const to = [+place.lon, +place.lat], d = here ? haversine(here, to) : -1
+    setGoal({ name: place.name || place.n || 'Place', lon: to[0], lat: to[1] })
+    if (d >= WALK_MIN && d <= WALK_MAX) c.frame(boundsOf([here, to]), 15.4, `goal:${to}`, true)
+    else c.flyTo(to[0], to[1], 14.5)
+  }
+  const showOnMap = (place, track = place.track) => {
+    setCam(c => ({ ...c, follow: false }))
+    if (!wide) { setTab('map'); ctl.current?.setPadding(padFor(168, full)) } // frame for the map page we are about to show
+    aim(place, track)
+  }
   const openEntry = id => {
     const e = model.byId.get(id)
     setSelected(id)
     setModal({ type: 'entry', id })
     if (!e || !ctl.current) return
     const p = e.type === 'transport' ? null : e.place
-    if (p && isFinite(p.lat) && p.lat !== null && p.lat !== undefined) { setCam(c => ({ ...c, follow: false })); ctl.current.flyTo(p.lon, p.lat, 14) }
+    if (p && isFinite(p.lat) && p.lat !== null && p.lat !== undefined) { setCam(c => ({ ...c, follow: false })); aim({ ...p, name: e.title || p.name }, e.type === 'visit' ? placeFor(e)?.track : null) }
     else if (e.type === 'transport' && model.routes.get(e.route)?.line.len) { setCam(c => ({ ...c, follow: false })); ctl.current.sig.frame = ''; ctl.current.frame(model.routes.get(e.route).line.bounds(), 13, 'entry:' + id, true) }
   }
   openEntryRef.current = openEntry
@@ -355,6 +392,9 @@ function App() {
       </div>
       <${Safe}><${WeatherChip} app=${app} /><//>
       ${st.position && html`<p class="poslabel" aria-live="off"><span class=${st.position.certain ? 'dot on' : 'dot'}></span>${st.position.certain ? 'Scheduled position' : 'Schedule only'} · ${st.position.label}</p>`}
+      ${goal && path && !pick && html`<p class="goalchip" role="status"><${Icon} name=${path.straight ? 'directions' : 'walk'} size=${18} />
+        <span><b>${goal.name}</b><i>${path.straight ? `${fmtMetres(path.m)} in a straight line` : `about ${walkMin(path.m)} min on foot, ${fmtMetres(path.m)}`}${pos && pos.label ? ` from ${pos.label}` : ''}</i></span>
+        <button aria-label="Hide the path" onClick=${() => setGoal(null)}><${Icon} name="x" size=${16} /></button></p>`}
       ${pick && html`<div class="pickbar"><span><${Icon} name="pin" size=${18} />Tap the map where the place is</span><button class="btn small" onClick=${() => { const cb = pick.cb; setPick(null); cb(null) }}>Cancel</button></div>`}
     </div>
 

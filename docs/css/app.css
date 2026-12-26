@@ -871,3 +871,17 @@ input.timein.partial { border-color: var(--warn); }
 .shell.full .poslabel { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
 .shell.full .toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
 .shell.full .pickbar { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
+
+/* ── the way to a place: a place's own route, and the walk from the scheduled position ── */
+.goalchip { position: absolute; left: 8px; bottom: calc(var(--ph) + 44px); max-width: calc(100% - 88px); margin: 0; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: 13px; background: var(--paper); box-shadow: var(--shadow); z-index: 3; font-size: 0.78rem; color: var(--ink-2); transition: bottom 0.32s var(--ease); }
+.goalchip > .ic { flex: none; color: var(--walk); }
+.goalchip > span { display: grid; min-width: 0; line-height: 1.25; }
+.goalchip b { font-size: 0.86rem; font-weight: 740; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goalchip i { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.goalchip button { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; color: var(--ink-2); background: var(--paper-2); }
+.wide .goalchip { bottom: 46px; max-width: min(440px, calc(100% - 100px)); }
+.narrow.tab-plan .goalchip, .narrow.tab-bag .goalchip, .narrow.tab-more .goalchip { display: none; }
+.shell.full .goalchip { bottom: calc(env(safe-area-inset-bottom, 0px) + 102px); }
+.wr-goal { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--walk); box-shadow: 0 0 0 2px #fff, inset 0 0 0 2px #fff; pointer-events: none; z-index: 1; }
+.wr-plabel.tstop { background: oklch(100% 0 0 / 0.9); box-shadow: 0 0 0 1.5px var(--boat); }
+.wr-plabel.tstop b { font-size: 11px; color: oklch(30% 0.06 215); }

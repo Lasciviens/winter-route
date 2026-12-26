@@ -41,7 +41,7 @@ export class MapController {
   constructor(el, handlers = {}) {
     this.el = el; this.h = handlers
     this.ok = false; this.loaded = false
-    this.labels = []; this.hubs = []; this.legs = []; this.places = new Map(); this.sugs = new Map()
+    this.labels = []; this.hubs = []; this.legs = []; this.tlabels = []; this.places = new Map(); this.sugs = new Map()
     this.sig = {}; this.last = null
     this.pad = { top: 70, bottom: 140, left: 30, right: 30 }
     this.userMoved = false; this.tileErrors = 0
@@ -94,9 +94,16 @@ export class MapController {
         const sg = map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['wr-sights'] })[0]
         if (sg) return this.h.onSight?.(sg.properties)
       }
+      if (map.getLayer('wr-tstops')) {
+        const ts = map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['wr-tstops'] })[0]
+        if (ts) return this.h.onTrackStop?.(ts.properties)
+      }
       const hit = ['wr-stops', 'wr-day-current', 'wr-day-upcoming', 'wr-day-covered', 'wr-day-walk', 'wr-all'].filter(id => map.getLayer(id))
       const f = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: hit })[0]
-      if (f && f.properties.entryId) this.h.onEntry?.(f.properties.entryId)
+      if (f && f.properties.entryId) return this.h.onEntry?.(f.properties.entryId)
+      const tr = ['wr-track', 'wr-track-offer'].filter(id => map.getLayer(id))
+      const t = tr.length ? map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: tr })[0] : null
+      if (t) this.h.onTrack?.(t.properties)
     })
     map.on('contextmenu', e => this.h.onPick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng, longPress: true }))
     this._longPress()
@@ -127,7 +134,7 @@ export class MapController {
     const map = this.map
     if (map.getSource('wr-all')) return
     if (!map.hasImage('wr-arrow')) map.addImage('wr-arrow', arrowImage(), { pixelRatio: 2 })
-    for (const id of ['wr-all', 'wr-day', 'wr-stops', 'wr-sights']) map.addSource(id, { type: 'geojson', data: fc([]) })
+    for (const id of ['wr-all', 'wr-day', 'wr-stops', 'wr-sights', 'wr-track', 'wr-tstops', 'wr-path']) map.addSource(id, { type: 'geojson', data: fc([]) })
     const round = { 'line-cap': 'round', 'line-join': 'round' }
     const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 4, a, 12, b]
     const off = ['interpolate', ['linear'], ['zoom'], 8, 0, 11, 3, 15, 5]
@@ -136,6 +143,10 @@ export class MapController {
     // the whole trip (other days): clear, but calmer than the selected day
     map.addLayer({ id: 'wr-all-casing', type: 'line', source: 'wr-all', layout: round, paint: { 'line-color': C.paper, 'line-width': w(6, 8.5), 'line-opacity': ['case', ['get', 'today'], 0, 0.95] } })
     map.addLayer({ id: 'wr-all', type: 'line', source: 'wr-all', layout: round, paint: { 'line-color': modeColor, 'line-width': w(3.4, 4.8), 'line-opacity': ['case', ['get', 'today'], 0, 0.78] } })
+    // a route that belongs to a place (a boat tour): solid once it is in the plan, dashed while it is only on offer
+    map.addLayer({ id: 'wr-track-casing', type: 'line', source: 'wr-track', layout: round, paint: { 'line-color': C.paper, 'line-width': w(5.6, 8.6), 'line-opacity': 0.92 } })
+    map.addLayer({ id: 'wr-track', type: 'line', source: 'wr-track', layout: round, filter: ['==', ['get', 'planned'], true], paint: { 'line-color': modeColor, 'line-width': w(3.4, 5.4) } })
+    map.addLayer({ id: 'wr-track-offer', type: 'line', source: 'wr-track', layout: { 'line-join': 'round' }, filter: ['!=', ['get', 'planned'], true], paint: { 'line-color': modeColor, 'line-width': w(2.8, 4.4), 'line-dasharray': [2, 1.4] } })
     // the selected day: bold, with a yellow glow on what is being travelled now
     map.addLayer({ id: 'wr-day-glow', type: 'line', source: 'wr-day', layout: round, filter: st('current'), paint: { 'line-color': C.now, 'line-width': w(15, 22), 'line-opacity': 0.75, 'line-blur': 3, 'line-offset': off } })
     map.addLayer({ id: 'wr-day-casing', type: 'line', source: 'wr-day', layout: round, filter: notWalk, paint: { 'line-color': C.paper, 'line-width': w(9.5, 13), 'line-offset': off } })
@@ -146,6 +157,11 @@ export class MapController {
     map.addLayer({ id: 'wr-day-walk-casing', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': C.paper, 'line-width': w(5, 8) } })
     map.addLayer({ id: 'wr-day-walk', type: 'line', source: 'wr-day', layout: round, filter: ['==', ['get', 'mode'], 'walk'], paint: { 'line-color': M.walk, 'line-width': w(3, 5), 'line-dasharray': [0.3, 1.7], 'line-opacity': ['match', ['get', 'state'], 'covered', 0.5, 1] } })
     map.addLayer({ id: 'wr-arrows', type: 'symbol', source: 'wr-day', filter: notWalk, layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 5, 80, 12, 150], 'icon-image': 'wr-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 12, 0.82], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' }, paint: { 'icon-opacity': ['match', ['get', 'state'], 'covered', 0.5, 1] } })
+    // the walk from the scheduled position to a place we picked: dotted green when routed, a thin dashed line when only the direction is known
+    map.addLayer({ id: 'wr-path-casing', type: 'line', source: 'wr-path', layout: round, paint: { 'line-color': C.paper, 'line-width': w(6, 9.5), 'line-opacity': 0.95 } })
+    map.addLayer({ id: 'wr-path', type: 'line', source: 'wr-path', layout: round, filter: ['!=', ['get', 'straight'], true], paint: { 'line-color': M.walk, 'line-width': w(3.6, 5.6), 'line-dasharray': [0.3, 1.7] } })
+    map.addLayer({ id: 'wr-path-straight', type: 'line', source: 'wr-path', layout: { 'line-join': 'round' }, filter: ['==', ['get', 'straight'], true], paint: { 'line-color': C.ink, 'line-width': w(2, 2.8), 'line-dasharray': [1.4, 2.2], 'line-opacity': 0.8 } })
+    map.addLayer({ id: 'wr-tstops', type: 'circle', source: 'wr-tstops', minzoom: 6.5, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6.5, 2.6, 11, 6], 'circle-color': C.paper, 'circle-stroke-color': M.boat, 'circle-stroke-width': 2.4 } })
     // things to look for from the window: small diamonds beside the line, from a regional zoom inwards
     map.addLayer({ id: 'wr-sights', type: 'circle', source: 'wr-sights', minzoom: 7.5, paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 7.5, 3.2, 11, 6.5],
@@ -201,6 +217,8 @@ export class MapController {
     this._legs(md)
     this._places(md, d.selectedId)
     this._suggested(d.suggest)
+    this._tracks(d.tracks)
+    this._path(d.path)
     this._traveller(st)
     this._zoomClass()
     this._declutter()
@@ -297,6 +315,36 @@ export class MapController {
     }
     for (const [id, v] of this.sugs) if (!keep.has(id)) { v.marker.remove(); v.label.marker.remove(); this.sugs.delete(id) }
   }
+  /** Routes that belong to places, with their stops named. */
+  _tracks(list) {
+    list = list || []
+    const sig = list.map(t => `${t.id}|${t.planned}|${t.line.length}|${t.stops.length}`).join('#')
+    if (sig === this.sig.tracks || !this.map.getSource('wr-track')) return
+    this.sig.tracks = sig
+    const feats = []
+    for (const t of list) for (const c of [t.line, t.spur]) if (c && c.length > 1) feats.push(line(c, { id: t.id, entryId: t.entryId || '', mode: t.mode, planned: !!t.planned }))
+    this.map.getSource('wr-track').setData(fc(feats))
+    const stops = list.flatMap(t => t.stops.map(s => ({ name: s.n, note: s.note || '', tour: t.name, lon: s.lon, lat: s.lat })))
+    this.map.getSource('wr-tstops').setData(fc(stops.map(s => ({ type: 'Feature', properties: { name: s.name, note: s.note, tour: s.tour }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } }))))
+    for (const l of this.tlabels) l.marker.remove()
+    this.tlabels = stops.map(s => {
+      const l = this._nameLabel(s.name, s.lon, s.lat, 'tstop', 5.4, 7.6, () => this.h.onTrackStop?.(s))
+      l.marker.setOffset([11, 0]); l.dx = 11
+      return l
+    })
+  }
+  /** The walk to the place we picked, and a ring around where it ends. */
+  _path(p) {
+    const ok = p && Array.isArray(p.c) && p.c.length > 1
+    const sig = ok ? `${p.c.length}|${p.c[0]}|${p.c[p.c.length - 1]}|${p.to}|${p.straight ? 's' : 'r'}` : ''
+    if (sig === this.sig.path || !this.map.getSource('wr-path')) return
+    this.sig.path = sig
+    this.map.getSource('wr-path').setData(fc(ok ? [line(p.c, { straight: !!p.straight })] : []))
+    const to = ok ? p.to || p.c[p.c.length - 1] : null
+    if (!to) { this.goal?.remove(); this.goal = null; return }
+    if (!this.goal) { this.goal = this._marker('', 'wr-goal', 'center'); this.goal.setLngLat(to).addTo(this.map) }
+    this.goal.setLngLat(to)
+  }
   _traveller(st) {
     const p = st?.position
     if (!p || !isFinite(p.lat)) { this.me?.remove(); this.me = null } else {
@@ -318,7 +366,7 @@ export class MapController {
   /** Hide labels that would collide; the most important ones win. */
   _declutter() {
     if (!this.ok) return
-    const all = [...this.hubs, ...this.legs, ...this.labels, ...[...this.places.values()].map(v => v.label), ...[...this.sugs.values()].map(v => v.label)]
+    const all = [...this.hubs, ...this.legs, ...this.labels, ...this.tlabels, ...[...this.places.values()].map(v => v.label), ...[...this.sugs.values()].map(v => v.label)]
     if (!all.length) return
     const z = this.map.getZoom(), placed = []
     const c = this.map.getContainer(), W = c.clientWidth, H = c.clientHeight
@@ -358,9 +406,14 @@ export class MapController {
   _fit(bounds, maxZoom, animate = true) {
     if (!this.ok || !bounds) return
     const [[w, s], [e, n]] = bounds
-    const opts = { padding: this.pad, maxZoom, duration: animate ? 700 : 0, essential: true }
-    if (Math.abs(e - w) < 1e-5 && Math.abs(n - s) < 1e-5) this.map.easeTo({ center: [w, s], zoom: Math.min(maxZoom, 15.5), padding: this.pad, duration: opts.duration, essential: true })
-    else this.map.fitBounds([[w, s], [e, n]], opts)
+    const duration = animate ? 700 : 0
+    if (Math.abs(e - w) < 1e-5 && Math.abs(n - s) < 1e-5) return this.map.easeTo({ center: [w, s], zoom: Math.min(maxZoom, 15.5), padding: this.pad, duration, essential: true })
+    // A glide to a point leaves its padding on the camera, and the library adds that to the
+    // padding given for a fit. Counted twice, the clear area shrinks to nothing and the fit is
+    // refused. So only the difference is passed here.
+    const cur = this.map.getPadding() || {}, pad = {}
+    for (const k of ['top', 'bottom', 'left', 'right']) pad[k] = this.pad[k] - (cur[k] || 0)
+    this.map.fitBounds([[w, s], [e, n]], { padding: pad, maxZoom, duration, essential: true })
   }
   /** Frame something. `key` identifies the subject so the camera only moves when the subject changes. */
   frame(bounds, maxZoom, key, force = false, nudge = false) {
