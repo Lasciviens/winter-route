@@ -318,11 +318,12 @@ export class MapController {
   /** Routes that belong to places, with their stops named. */
   _tracks(list) {
     list = list || []
-    const sig = list.map(t => `${t.id}|${t.planned}|${t.line.length}|${t.stops.length}`).join('#')
+    const arms = t => [t.spur, ...(t.spurs || [])].filter(c => c && c.length > 1)
+    const sig = list.map(t => `${t.id}|${t.planned}|${t.line.length}|${arms(t).length}|${t.stops.length}`).join('#')
     if (sig === this.sig.tracks || !this.map.getSource('wr-track')) return
     this.sig.tracks = sig
     const feats = []
-    for (const t of list) for (const c of [t.line, t.spur]) if (c && c.length > 1) feats.push(line(c, { id: t.id, entryId: t.entryId || '', mode: t.mode, planned: !!t.planned }))
+    for (const t of list) for (const c of [t.line, ...arms(t)]) if (c && c.length > 1) feats.push(line(c, { id: t.id, entryId: t.entryId || '', mode: t.mode, planned: !!t.planned }))
     this.map.getSource('wr-track').setData(fc(feats))
     const stops = list.flatMap(t => t.stops.map(s => ({ name: s.n, note: s.note || '', tour: t.name, lon: s.lon, lat: s.lat })))
     this.map.getSource('wr-tstops').setData(fc(stops.map(s => ({ type: 'Feature', properties: { name: s.name, note: s.note, tour: s.tour }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } }))))
@@ -332,6 +333,14 @@ export class MapController {
       l.marker.setOffset([11, 0]); l.dx = 11
       return l
     })
+    // one badge on each route, like the badges on the journeys: it slides along the line to a free spot
+    for (const t of list) {
+      const short = String(t.name || 'Tour').split(/ with | \(|: /)[0].slice(0, 24)
+      const at = k => t.line[Math.min(t.line.length - 1, Math.round((t.line.length - 1) * k))]
+      const m = this._marker(`${iconSvg(M[t.mode] ? t.mode : 'boat', 15)}<b>${esc(short)}</b>`, `wr-leg mode-${t.mode} ${t.planned ? 'today' : ''}`, 'center', () => this.h.onTrack?.({ id: t.id, entryId: t.entryId || '' }))
+      m.setLngLat(at(0.5)).addTo(this.map)
+      this.tlabels.push({ marker: m, el: m.getElement(), lon: at(0.5)[0], lat: at(0.5)[1], alts: [0.5, 0.35, 0.65, 0.22, 0.8].map(at), a: t.line[0], b: t.line[t.line.length - 1], prio: 4.4, w: short.length * 7.4 + 40, hgt: 28, minZoom: 0, leg: true })
+    }
   }
   /** The walk to the place we picked, and a ring around where it ends. */
   _path(p) {

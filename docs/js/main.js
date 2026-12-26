@@ -11,6 +11,9 @@ import { highlights } from './scenic.js'
 import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces, tracksFor } from './places.js'
 import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './paths.js'
 import { haversine } from './geo.js'
+
+/** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
+export const RELEASE = 'r13'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -224,7 +227,7 @@ function App() {
     if (!c || !cam.follow) return
     let f = null, key = ''
     const mine = tracks.filter(t => t.planned)
-    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => t.line), st.position ? [st.position.lon, st.position.lat] : null]
+    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => [...t.line, ...(t.spurs || []).flat()]), st.position ? [st.position.lon, st.position.lat] : null]
     const travelToday = md.all.filter(a => a.today).map(a => a.entryId).join(',')
     if (cam.mode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
     else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.length}|${mine.length}` }
@@ -258,7 +261,7 @@ function App() {
   const aim = (place, track) => {
     const c = ctl.current
     if (!c) return
-    if (track && Array.isArray(track.line) && track.line.length > 1) { setGoal(null); c.frame(boundsOf([...track.line, ...(track.spur || [])]), 12.5, `track:${place.lon},${place.lat}`, true); return }
+    if (track && Array.isArray(track.line) && track.line.length > 1) { setGoal(null); c.frame(boundsOf([...track.line, ...(track.spur || []), ...(track.spurs || []).flat()]), 12.5, `track:${place.lon},${place.lat}`, true); return }
     const to = [+place.lon, +place.lat], d = here ? haversine(here, to) : -1
     setGoal({ name: place.name || place.n || 'Place', lon: to[0], lat: to[1] })
     if (d >= WALK_MIN && d <= WALK_MAX) c.frame(boundsOf([here, to]), 15.4, `goal:${to}`, true)
@@ -302,7 +305,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -455,7 +458,24 @@ render(html`<div class="boot">Opening…</div>`, document.getElementById('app'))
 
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
-  // A new release was fetched in the background: it is used from the next start.
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) S.showToast('Updated. Close and reopen the app to use the new version.', { long: true }) })
+  let reg = null, fresh = false
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').then(r => { reg = r }).catch(() => {}))
+  // A phone keeps the app alive in the background for days, and an app that is only brought
+  // back to the front never looks for a new release. So look whenever we come back, and now and then.
+  const look = () => { try { if (reg && navigator.onLine !== false) reg.update().catch(() => {}) } catch {} }
+  const idle = () => !document.querySelector('.dialog, .pickbar') // nothing open that a restart would lose
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    if (fresh && idle()) return location.reload()
+    look()
+  })
+  setInterval(look, 20 * 60000)
+  // A new release was fetched in the background and is stored whole: start it at once when
+  // nothing is open, otherwise the next time the app comes to the front.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return
+    fresh = true
+    if (idle()) location.reload()
+    else S.showToast('A new version is ready. It starts when the app is next opened.', { long: true })
+  })
 }

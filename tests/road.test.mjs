@@ -31,4 +31,6 @@ test('the offline worker stores every file the app loads', () => {
   for (const f of fs.readdirSync(path.join(root, 'docs/js'))) assert.ok(listed.has(`js/${f}`), `docs/sw.js does not store js/${f}`)
   for (const f of listed) assert.ok(fs.existsSync(path.join(root, 'docs', f)), `docs/sw.js lists a missing file: ${f}`)
   assert.match(sw, /const VERSION = '[^']+'/)
+  const main = fs.readFileSync(path.join(root, 'docs/js/main.js'), 'utf8')
+  assert.equal(/export const RELEASE = '([^']+)'/.exec(main)?.[1], /const VERSION = '([^']+)'/.exec(sw)[1], 'the release named in the app and in sw.js must be the same')
 })

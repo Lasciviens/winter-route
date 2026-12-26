@@ -885,3 +885,4 @@ input.timein.partial { border-color: var(--warn); }
 .wr-goal { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--walk); box-shadow: 0 0 0 2px #fff, inset 0 0 0 2px #fff; pointer-events: none; z-index: 1; }
 .wr-plabel.tstop { background: oklch(100% 0 0 / 0.9); box-shadow: 0 0 0 1.5px var(--boat); }
 .wr-plabel.tstop b { font-size: 11px; color: oklch(30% 0.06 215); }
+.linkbtn { display: inline; padding: 0; font: inherit; font-weight: 700; color: var(--fjord); text-decoration: underline; text-underline-offset: 2px; background: none; }

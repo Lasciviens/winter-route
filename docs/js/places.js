@@ -159,7 +159,7 @@ export function suggestionsFor(model, date) {
     if (p.city !== c.city || !p.open || !p.open[key]) continue
     const dates = planned.get(p.id) || []
     if (dates.includes(date)) continue
-    if (c.min < 180 && p.dur > Math.max(10, c.min - 10)) continue // a short change of transport: only what fits inside it
+    if (c.min < 180 && p.dur > Math.max(10, c.min - 10) && !p.mine) continue // a short change of transport: only what fits inside it (what we picked ourselves stays)
     const open = openOn(p, date)
     let missed = false
     if (open.ranges.length && (open.s === 'open' || open.s === 'limited')) {
@@ -185,9 +185,13 @@ export function tracksFor(model, date) {
     const p = placeFor(e)
     if (p && p.track && !seen.has(p.id)) { seen.add(p.id); out.push({ ...p.track, id: p.id, name: p.n, entryId: e.id, planned: true }) }
   }
-  for (const s of suggestionsFor(model, date)) {
-    const p = s.place
-    if (p.track && !seen.has(p.id) && !s.missed && s.open.s !== 'closed') { seen.add(p.id); out.push({ ...p.track, id: p.id, name: p.n, planned: false }) }
+  // On offer: every route whose place has a word for this date and is not closed then. This does
+  // not wait for the place to fit what the plan says about the day: the line is how we see what
+  // the tour is, also once the plan has taken us somewhere else.
+  for (const p of PLACES) {
+    if (!p.track || seen.has(p.id)) continue
+    const o = openOn(p, date)
+    if (o && o.s !== 'closed') { seen.add(p.id); out.push({ ...p.track, id: p.id, name: p.n, planned: false }) }
   }
   return out
 }
