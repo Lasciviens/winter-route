@@ -111,7 +111,9 @@ function Facts({ p, date, year }) {
       ${p.cost && html`<div><dt>Cost</dt><dd>${p.cost}</dd></div>`}
       <div><dt>Weather</dt><dd>${p.indoor ? 'Indoors: works in bad weather' : 'Outdoors: best in daylight and dry weather'}</dd></div>
       ${p.address && html`<div><dt>Address</dt><dd>${p.address}</dd></div>`}
+      ${p.track && html`<div><dt>Route</dt><dd>${p.track.km ? `about ${Math.round(p.track.km)} km each way, ` : ''}drawn on the map${p.track.stops && p.track.stops.length ? `: ${p.track.stops.map(x => x.n).join(', ')}` : ''}</dd></div>`}
     </dl>
+    ${p.track && p.track.note && html`<p class="field-hint">${p.track.note}</p>`}
     ${p.tips && html`<section class="detail-sec"><h3>Good to know</h3><p>${p.tips}</p></section>`}
     ${p.why && html`<p class="note"><${Icon} name="people" size=${16} /><span><b>${p.mine ? 'Our pick' : RANKS[p.pr]}.</b> ${p.why}</span></p>`}
     ${dates.length > 0 && html`<section class="detail-sec">

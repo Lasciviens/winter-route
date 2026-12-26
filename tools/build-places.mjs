@@ -10,6 +10,17 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STATUS = new Set(['open', 'limited', 'closed', 'always', 'unknown'])
 const CATS = new Set(['attraction', 'walk', 'cafe', 'restaurant', 'shopping', 'custom'])
 
+const pt = q => Array.isArray(q) && q.length >= 2 && typeof q[0] === 'number' && typeof q[1] === 'number' && isFinite(q[0]) && isFinite(q[1]) && Math.abs(q[0]) <= 180 && Math.abs(q[1]) <= 85
+/** A route that belongs to a place (a boat tour's way): { mode, line, spur, stops, km, note }, or null when it is not usable. */
+export function trackOf(t) {
+  if (!t || !Array.isArray(t.line) || t.line.length < 2 || t.line.length > 1500 || !t.line.every(pt)) return null
+  const r = q => [+q[0].toFixed(5), +q[1].toFixed(5)]
+  const spur = Array.isArray(t.spur) && t.spur.length > 1 && t.spur.length <= 300 && t.spur.every(pt) ? t.spur.map(r) : null
+  const stops = (Array.isArray(t.stops) ? t.stops : []).filter(x => x && x.n && pt([x.lon, x.lat])).slice(0, 30)
+    .map(x => ({ n: String(x.n).slice(0, 40), lat: +x.lat.toFixed(5), lon: +x.lon.toFixed(5), ...(x.note ? { note: String(x.note).slice(0, 90) } : {}) }))
+  return { mode: ['boat', 'ship', 'bus', 'train', 'walk'].includes(t.mode) ? t.mode : 'boat', line: t.line.map(r), ...(spur ? { spur } : {}), stops, ...(typeof t.km === 'number' && isFinite(t.km) ? { km: +t.km.toFixed(1) } : {}), ...(t.note ? { note: String(t.note).slice(0, 260) } : {}) }
+}
+
 /** Check and tidy research notes. Returns { places, bad, cut }. */
 export function tidy(files) {
   const bad = [], out = [], cut = [], seen = new Set()
@@ -37,6 +48,7 @@ export function tidy(files) {
       ...(p.cost ? { cost: clip(p.cost, 80) } : {}), indoor: !!p.indoor, open, ...(p.openNote ? { openNote: clip(p.openNote, 240) } : {}),
       ...(p.src ? { src: clip(p.src, 120) } : {}), year: +p.year || 2026, conf: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : 'low', ...(p.inPlan ? { aka: p.inPlan } : {}), ...(p.icon ? { icon: p.icon } : {}),
       ...(typeof p.link === 'string' && /^https:\/\//.test(p.link) ? { link: p.link } : {}), ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(p.start || '') ? { start: p.start } : {}), ...(p.mine ? { mine: true } : {}),
+      ...(trackOf(p.track) ? { track: trackOf(p.track) } : {}),
     })
   }
   out.sort((a, b) => a.city.localeCompare(b.city) || a.pr - b.pr || a.n.localeCompare(b.n))
