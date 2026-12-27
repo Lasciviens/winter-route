@@ -323,13 +323,21 @@ export function Outlook({ app }) {
   const note = dateNote(date)
   const d0 = toMs(date), d1 = toMs(addDays(date, 1))
   const sailings = model.journeys.filter(j => j.mode === 'ship' && j.s < d1 && j.e > d0)
+  // Folded to one line until asked for, and it stays the way it was left. Warnings are never folded away.
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('wr.fold.outlook') === '1' } catch { return false } })
+  const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem('wr.fold.outlook', v ? '1' : '0') } catch {} }
+  const pos = posAt(model, noonOf(date))
+  const sun = pos ? sunTimes(date, pos.lat, pos.lon) : null
+  const brief = [sun ? (sun.rise !== null ? `Daylight ${timeOf(sun.rise)}–${timeOf(sun.set)}` : 'No sunrise') : '', note ? note[0] : '', sailings.length ? 'sea' : '', 'weather'].filter(Boolean).join(' · ')
   return html`<section class="outlook">
-    <${Safe}><${DayLight} app=${app} /><//>
-    ${note && html`<p class="note datenote"><${Icon} name="info" size=${16} /><span><b>${note[0]}.</b> ${note[1]} <span class="mute">General pattern; check the places we count on.</span></span></p>`}
     <${Safe}><${Alerts} app=${app} /><//>
-    <${Safe}><${Forecast} app=${app} /><//>
-    ${sailings.map(j => html`<${Safe} key=${j.id}><${SeaState} app=${app} j=${j} date=${date} /><//>`)}
-    <${Safe}><${Aurora} app=${app} /><//>
+    <button class="foldhead" aria-expanded=${open} onClick=${toggle}><${Icon} name="sun" size=${16} /><span>${open ? 'Daylight, weather and notes' : brief}</span><${Icon} name=${open ? 'up' : 'down'} size=${16} /></button>
+    ${open && html`
+      <${Safe}><${DayLight} app=${app} /><//>
+      ${note && html`<p class="note datenote"><${Icon} name="info" size=${16} /><span><b>${note[0]}.</b> ${note[1]} <span class="mute">General pattern; check the places we count on.</span></span></p>`}
+      <${Safe}><${Forecast} app=${app} /><//>
+      ${sailings.map(j => html`<${Safe} key=${j.id}><${SeaState} app=${app} j=${j} date=${date} /><//>`)}
+      <${Safe}><${Aurora} app=${app} /><//>`}
   </section>`
 }
 

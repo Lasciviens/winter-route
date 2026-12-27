@@ -893,3 +893,49 @@ input.timein.partial { border-color: var(--warn); }
 .z-near .wr-place.other { display: grid; }
 .wr-place.other.sel { display: grid; opacity: 1; }
 .wr-plabel.other { opacity: 0.85; font-weight: 500; }
+
+/* ── the map first: a slim bar under it, small controls on it, the rest folded ── */
+.shell.sheet-peek { --ph: var(--peek, 70px); }
+.shell.sheet-half { --ph: 40dvh; }
+.narrow .grab { height: 14px; }
+.narrow .grab i { width: 36px; height: 4px; }
+.strip { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 8px 8px 12px; }
+.strip-time { display: grid; flex: none; min-width: 50px; min-height: 44px; align-content: center; line-height: 1.05; padding: 0 8px 0 2px; border-right: 1px solid var(--line); }
+.strip-time b { font-size: 1.1rem; font-weight: 780; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.strip-time span { font-size: 0.58rem; font-weight: 750; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ok); }
+.strip-time.preview b, .strip-time.preview span { color: var(--signal-deep); }
+.strip-time.on { border-right-color: var(--ink); }
+.strip-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left; }
+.strip-ic { width: 32px; height: 32px; border-radius: 10px; }
+.strip-main b { font-size: 0.92rem; line-height: 1.2; }
+.strip-main small { font-size: 0.74rem; }
+.strip .nextbtn { flex: none; }
+.sheet-peek .timebar { padding: 0 10px 2px 14px; }
+.sheet-peek .timebar .timebar-time { display: none; }
+.narrow .datebar { border-radius: 12px; }
+.narrow .datebar .iconbtn { width: 32px; height: 36px; }
+.narrow .datechip { min-height: 36px; font-size: 0.86rem; gap: 5px; }
+.narrow .backtoday { min-height: 32px; padding: 0 10px; font-size: 0.8rem; }
+.narrow .wxchip { top: calc(env(safe-area-inset-top, 0px) + 52px); min-height: 28px; padding: 0 9px 0 7px; font-size: 0.74rem; border-radius: 10px; }
+.narrow .wxchip b { font-size: 0.86rem; }
+.narrow .mapctl { top: calc(env(safe-area-inset-top, 0px) + 52px); gap: 6px; }
+.narrow .mapbtn { min-height: 36px; border-radius: 11px; }
+.narrow .mapbtn.round { width: 36px; }
+.narrow .mapbtn.follow { width: 36px; padding: 0; justify-content: center; }
+.narrow .wideonly { display: none; }
+.modebtn { font-size: 0.7rem; font-weight: 760; }
+.narrow .seg button { min-height: 34px; width: 44px; font-size: 0.74rem; }
+.narrow .poslabel { display: none; }
+.narrow .fab { width: 44px; height: 44px; border-radius: 15px; right: 8px; bottom: calc(var(--tab) + var(--ph) + 8px); }
+.narrow .fab svg { width: 22px; height: 22px; }
+.narrow .goalchip { bottom: calc(var(--ph) + 8px); max-width: calc(100% - 68px); }
+.narrow .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top, 0px) + 84px); }
+.foldhead { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 10px; border-radius: 12px; background: var(--paper-2); font-size: 0.84rem; font-weight: 600; color: var(--ink-2); }
+.foldhead span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foldhead > .ic:first-child { color: var(--warn); }
+.narrow .big-time { font-size: clamp(1.9rem, 8.5vw, 2.4rem); }
+.narrow .now { gap: 8px; padding: 6px 16px 12px; }
+.narrow .now-title { font-size: 1.14rem; }
+.narrow .dayhead { padding: 12px 16px 6px; }
+.narrow .dayhead h2 { font-size: 1.22rem; }
+.narrow .now-actions .btn { min-height: 38px; font-size: 0.9rem; }

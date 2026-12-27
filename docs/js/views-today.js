@@ -194,7 +194,6 @@ export function NowCard({ app }) {
   }
 
   const ticket = subject && safeUrl(subject.ticket)
-  const bag = app.bagCount
   const trip = st.trip
   const pos = st.position
   return html`<section class="now" aria-live="polite">
@@ -204,7 +203,6 @@ export function NowCard({ app }) {
       ${dirPlace && html`<button class="btn" onClick=${() => app.open({ type: 'directions', place: dirPlace })}><${Icon} name="directions" size=${18} />Directions</button>`}
       ${ticket && html`<a class="btn" href=${ticket} target="_blank" rel="noopener"><${Icon} name="ticket" size=${18} />Ticket</a>`}
       ${subject && html`<button class="btn ghost" onClick=${() => app.openEntry(subject.id)}><${Icon} name="info" size=${18} />Details</button>`}
-      <button class="btn ghost bagbtn" onClick=${() => app.setTab('bag')}><${Icon} name="bag" size=${18} />${bag.total ? `${bag.packed} of ${bag.total} packed` : 'Day bag'}</button>
     </div>
     ${trip && trip.phase === 'during' && html`<div class="tripline" title="From the first departure to the final arrival">
       <span>Whole trip <b>${Math.round(trip.pct * 100)}%</b></span><${Progress} pct=${trip.pct} tone="thin" label="Whole trip elapsed" /><span>${fmtCountdown(trip.remainingMs)} until we are back</span></div>`}

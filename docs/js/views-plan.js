@@ -4,8 +4,7 @@ import { html, useRef, useState } from '../vendor/preact-htm.js'
 import { Icon, Chips, Field, ConfirmButton, Progress, entryIcon, planLabel, FOOD_CATS, isDone } from './ui.js'
 import { timeOf, fmtDate, fmtDur, fmtCountdown, weekday, dateOf } from './time.js'
 import { dayPlan } from './engine.js'
-import { bagCount, sortBetween, dropStart } from './logic.js'
-import { bagItems } from './views-bag.js'
+import { sortBetween, dropStart } from './logic.js'
 import { BASE_OPTIONS } from './map.js'
 import * as S from './store.js'
 import { Safe, ExtrasBlock } from './views-extra.js'
@@ -125,7 +124,6 @@ export function PlanView({ app }) {
     ${app.tripDates.map(d => {
       const plan = dayPlan(model, d)
       const day = S.get(`day:${d}`)?.data
-      const bag = bagCount(bagItems(d))
       const empty = !plan.rows.length && !plan.untimed.length
       return html`<section class=${`pday ${d === app.today ? 'today' : ''}`} key=${d} data-drop-day=${d}>
         <header class="pday-head">
@@ -133,7 +131,6 @@ export function PlanView({ app }) {
             <span class="pday-date">${weekday(d, true)} <b>${fmtDate(d)}</b></span>
             <span class="pday-name">${day?.title || ''}</span>
           </button>
-          ${bag.total > 0 && html`<button class="bagchip" onClick=${() => { app.goDate(d); app.setTab('bag') }} aria-label=${`Day bag, ${bag.packed} of ${bag.total} packed`}><${Icon} name="bag" size=${15} />${bag.packed}/${bag.total}</button>`}
           <button class="iconbtn quiet" aria-label=${`Add to ${fmtDate(d)}`} onClick=${() => app.open({ type: 'edit', draft: { date: d } })}><${Icon} name="plus" size=${18} /></button>
         </header>
         <ul class="prows">

@@ -229,7 +229,6 @@ export function TomorrowCard({ app }) {
       <${Icon} name="right" size=${16} /></button>
     ${lead}
     <div class="tm-facts">
-      ${bag.total > 0 && html`<button class=${`fact ${bag.packed === bag.total ? 'ok' : ''}`} onClick=${() => { app.goDate(tomorrow); app.setTab('bag') }}><${Icon} name="bag" size=${15} />Bag ${bag.packed}/${bag.total}</button>`}
       ${todo > 0 && html`<span class="fact"><${Icon} name="task" size=${15} />${todo} to do</span>`}
       ${sun && html`<span class="fact"><${Icon} name="sun" size=${15} />${timeOf(sun.rise)}–${timeOf(sun.set)}</span>`}
       ${plan.issues.size > 0 && html`<span class="fact warn"><${Icon} name="alert" size=${15} />${plan.issues.size} tight</span>`}

@@ -5,7 +5,6 @@ import { html, render, useEffect, useMemo, useReducer, useRef, useState } from '
 import * as S from './store.js'
 import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom, didIt } from './engine.js'
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
-import { bagCount } from './logic.js'
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
 import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces, tracksFor } from './places.js'
@@ -13,12 +12,12 @@ import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r14'
+export const RELEASE = 'r15'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
 import { Editor, EntryDetail, MoveBody, ShoreBody } from './views-edit.js'
-import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-bag.js'
+import { PrepBody } from './views-bag.js'
 import { PlanView, MoreView, ShortlistBody, ConflictsBody, SignIn } from './views-plan.js'
 import { WalletBody, CostsBody, WeatherBody, WeatherChip, Safe } from './views-extra.js'
 import { ActivityBody, SafetyBody, OfflineBody } from './views-road.js'
@@ -83,8 +82,11 @@ function App() {
 
   // ── what this device is looking at (never saved) ──
   const [view, setView] = useState({ follow: true, date: null, min: 0, playing: false })
-  const [tab, setTabRaw] = useState('today')
-  const [sheet, setSheet] = useState('half')
+  const [tab, setTabRaw] = useState('map')
+  const [sheet, setSheet] = useState('peek')
+  const [slide, setSlide] = useState(false)   // the time slider on the map page: folded away until asked for
+  const [modes, setModes] = useState(false)   // the Day / Now / Trip choice: one button until tapped
+  const peekH = slide ? 118 : 70
   const [modal, setModal] = useState(null)
   const [cam, setCam] = useState({ follow: true, mode: 'day', nonce: 0 })
   const [mapState, setMapState] = useState({ ok: true, tiles: true })
@@ -131,7 +133,6 @@ function App() {
     for (let d = a; d <= b && out.length < 60; d = addDays(d, 1)) out.push(d)
     return out
   }, [model, today])
-  const bag = useMemo(() => bagCount(bagItems(date)), [S.store.version, date])
 
   const defaultMin = d => {
     const d0 = toMs(d), d1 = toMs(addDays(d, 1))
@@ -199,7 +200,7 @@ function App() {
     return () => { c.destroy(); ctl.current = null }
   }, [S.store.signedIn])
   const full = fullRaw && !wide && tab === 'map'
-  const sheetH = wide || full ? 0 : tab === 'map' || sheet === 'peek' ? 168 : Math.round(innerHeight * 0.46)
+  const sheetH = wide || full ? 0 : tab === 'map' || sheet === 'peek' ? peekH : Math.round(innerHeight * 0.4)
   // The part of the map that the bars and the panel leave clear.
   const padFor = (h, isFull) => (wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: isFull ? 124 : h + 66, left: 46, right: 74 })
   useEffect(() => { ctl.current?.setPadding(padFor(sheetH, full)) }, [wide, sheetH, full])
@@ -280,7 +281,7 @@ function App() {
   }
   const showOnMap = (place, track = place.track) => {
     setCam(c => ({ ...c, follow: false }))
-    if (!wide) { setTab('map'); ctl.current?.setPadding(padFor(168, full)) } // frame for the map page we are about to show
+    if (!wide) { setTab('map'); ctl.current?.setPadding(padFor(peekH, full)) } // frame for the map page we are about to show
     aim(place, track)
   }
   const openEntry = id => {
@@ -316,7 +317,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, bagCount: bag, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -333,7 +334,7 @@ function App() {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
       const h = el.getBoundingClientRect().height; el.style.height = ''; el.style.transition = ''
       if (!moved) { const next = peek ? 'half' : sheet === 'half' ? 'full' : 'half'; if (tab === 'map') setTabRaw('today'); return setSheet(next) }
-      const snaps = [['peek', 168], ['half', innerHeight * 0.46], ['full', innerHeight - 130]]
+      const snaps = [['peek', peekH], ['half', innerHeight * 0.4], ['full', innerHeight - 130]]
       const best = snaps.sort((a, b) => Math.abs(a[1] - h) - Math.abs(b[1] - h))[0][0]
       if (best === 'peek') { if (tab === 'today') setTabRaw('map'); setSheet('peek') } else { if (tab === 'map') setTabRaw('today'); setSheet(best) }
     }
@@ -344,7 +345,7 @@ function App() {
     <button class="timebar-time" onClick=${() => open({ type: 'time' })} aria-label=${`Selected time ${hm(curMin)}. Tap to type a time.`}><b>${hm(curMin)}</b><span>${view.follow ? 'now' : 'preview'}</span></button>
     <input class="slider" type="range" min="0" max="1439" step="1" value=${curMin} onInput=${e => setMin(+e.target.value)} aria-label="Preview a time of this day" style=${`--p:${(curMin / 1439) * 100}%`} />
     <button class="iconbtn" onClick=${togglePlay} aria-label=${view.playing ? 'Pause the preview' : 'Play this day at speed'}><${Icon} name=${view.playing ? 'pause' : 'play'} fill=${!view.playing} size=${18} /></button>
-    <button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button>
+    ${!peek && html`<button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button>`}
   </div>`
 
   const modalView = (() => {
@@ -355,8 +356,6 @@ function App() {
     if (m.type === 'move') { const e = model.byId.get(m.id); return html`<${Sheet} title=${m.schedule && e?.s === null ? `Set a time` : 'Move to…'} kicker=${e?.title} onClose=${close}><${MoveBody} app=${app} id=${m.id} schedule=${m.schedule} target=${m.target} onClose=${close} /><//>` }
     if (m.type === 'shore') return html`<${Sheet} title="All aboard" kicker=${m.stop} onClose=${close}><${ShoreBody} app=${app} id=${m.id} stopName=${m.stop} onClose=${close} /><//>`
     if (m.type === 'directions') return html`<${Sheet} title="Directions" onClose=${close}><${DirectionsBody} place=${m.place} /><//>`
-    if (m.type === 'bagitem') return html`<${Sheet} title="Bag item" onClose=${close}><${BagItemBody} app=${app} id=${m.id} onClose=${close} /><//>`
-    if (m.type === 'copybag') return html`<${Sheet} title="Copy bag from another day" onClose=${close} tall=${true}><${CopyBagBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'prep') return html`<${Sheet} title="Preparation" kicker="Before we leave" onClose=${close} tall=${true}><${PrepBody} /><//>`
     if (m.type === 'shortlist') return html`<${Sheet} title="Shortlist" kicker="Ideas without a date" onClose=${close} tall=${true}><${ShortlistBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'conflicts') return html`<${Sheet} title="Edits to settle" onClose=${close}><${ConflictsBody} onClose=${close} /><//>`
@@ -372,7 +371,7 @@ function App() {
     return null
   })()
 
-  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''} ${full ? 'full' : ''}`}>
+  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''} ${full ? 'full' : ''}`} style=${`--peek:${peekH}px`}>
     <div class="stage">
       <div class="map" ref=${mapEl} aria-label="Map of the planned route"></div>
       ${!mapState.ok && html`<div class="mapnote solid"><${Icon} name="map" size=${18} />${mapState.reason || 'The map is not available.'}</div>`}
@@ -395,10 +394,10 @@ function App() {
       </div>`}
 
       <div class="mapctl">
-        ${!cam.follow && html`<button class="mapbtn follow" onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} />Follow plan</button>`}
-        <div class="seg" role="group" aria-label="Map view">
-          ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 }))}>${label}</button>`)}
-        </div>
+        ${!cam.follow && html`<button class="mapbtn follow" onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} /><span class="wideonly">Follow plan</span></button>`}
+        ${wide || modes ? html`<div class="seg" role="group" aria-label="Map view">
+          ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => { setModes(false); setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 })) }}>${label}</button>`)}
+        </div>` : html`<button class="mapbtn round modebtn" aria-label="Choose what the map shows: day, now or trip" aria-expanded="false" onClick=${() => setModes(true)}>${cam.mode === 'day' ? 'Day' : cam.mode === 'leg' ? 'Now' : 'Trip'}</button>`}
         ${bearing !== 0 && html`<button class="mapbtn round" aria-label="Rotate the map north up" onClick=${() => ctl.current?.resetNorth()}><span style=${`display:inline-block;transform:rotate(${-bearing}deg)`}><${Icon} name="up" size=${18} /></span></button>`}
         ${!wide && (tab === 'map'
           ? html`<button class="mapbtn round" aria-pressed=${full} aria-label=${full ? 'Leave the full-size map' : 'Full-size map'} onClick=${() => setFull(!full)}><${Icon} name=${full ? 'collapse' : 'expand'} size=${18} /></button>`
@@ -421,11 +420,13 @@ function App() {
 
     <section class="panel" ref=${sheetEl} aria-label="Day panel">
       ${!wide && panelTab === 'today' && html`<div class="grab" onPointerDown=${dragSheet} role="button" tabindex="0" aria-label="Resize the panel" onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab(peek ? 'today' : 'map') } }}><i></i></div>`}
-      ${panelTab === 'today' && timeBar}
-      ${panelTab === 'today' && peek && html`<button class="strip" onClick=${() => setTab('today')}>
-        <span class=${`strip-ic ${sum.tone || ''}`}><${Icon} name=${sum.icon} size=${20} /></span>
-        <span class="strip-main"><b>${sum.text}</b><small>${sum.sub}</small></span>
-        <span class="strip-right"><b>${sum.right}</b><small>${sum.small}</small></span></button>`}
+      ${panelTab === 'today' && (!peek || slide) && timeBar}
+      ${panelTab === 'today' && peek && html`<div class="strip">
+        <button class=${`strip-time ${view.follow ? 'live' : 'preview'} ${slide ? 'on' : ''}`} aria-expanded=${slide} aria-label=${`${hm(curMin)}. ${slide ? 'Hide' : 'Show'} the time slider`} onClick=${() => setSlide(!slide)}><b>${hm(curMin)}</b><span>${view.follow ? 'now' : 'preview'}</span></button>
+        <button class="strip-go" onClick=${() => setTab('today')} aria-label=${`${sum.text}. Open the day`}>
+          <span class=${`strip-ic ${sum.tone || ''}`}><${Icon} name=${sum.icon} size=${17} /></span>
+          <span class="strip-main"><b>${sum.text}</b><small>${[sum.right, sum.small].filter(Boolean).join(' ') || sum.sub}</small></span></button>
+        <button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button></div>`}
       <div class="panel-scroll" key=${panelTab}>
         ${panelTab === 'today' && !peek && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
           <div class="btnrow wrap pad"><button class="btn" onClick=${addNew}><${Icon} name="plus" size=${18} />Add</button>
@@ -433,7 +434,6 @@ function App() {
             <button class="btn ghost" onClick=${() => open({ type: 'wallet' })}><${Icon} name="wallet" size=${18} />Bookings</button>
             <button class="btn ghost" onClick=${() => open({ type: 'costs' })}><${Icon} name="coins" size=${18} />Costs</button></div>`}
         ${panelTab === 'plan' && html`<${PlanView} app=${app} />`}
-        ${panelTab === 'bag' && html`<${BagView} app=${app} />`}
         ${panelTab === 'more' && html`<${MoreView} app=${app} />`}
       </div>
     </section>
@@ -441,9 +441,9 @@ function App() {
     ${(tab === 'today' || tab === 'map') && !pick && !full && (wide || peek || sheet === 'half') && html`<button class="fab" onClick=${addNew} aria-label="Add to the plan"><${Icon} name="plus" size=${26} /></button>`}
 
     <nav class="tabbar" aria-label="Sections">
-      ${[['today', 'Today', 'today'], ['map', 'Map', 'map'], ['plan', 'Plan', 'plan'], ['bag', 'Bag', 'bag'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
+      ${[['map', 'Map', 'map'], ['today', 'Today', 'today'], ['plan', 'Plan', 'plan'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
         <button key=${id} class=${tab === id || (wide && id === 'today' && tab === 'map') ? 'on' : ''} aria-current=${tab === id ? 'page' : undefined} onClick=${() => setTab(id)}>
-          <span class="tab-ic"><${Icon} name=${icon} size=${22} />${id === 'bag' && bag.total > 0 && html`<i class=${bag.packed === bag.total ? 'full' : ''}>${bag.packed}/${bag.total}</i>`}${id === 'more' && S.store.conflicts.length > 0 ? html`<i class="warn">!</i>` : id === 'more' && S.store.unseen > 0 ? html`<i>${S.store.unseen}</i>` : ''}</span>
+          <span class="tab-ic"><${Icon} name=${icon} size=${22} />${id === 'more' && S.store.conflicts.length > 0 ? html`<i class="warn">!</i>` : id === 'more' && S.store.unseen > 0 ? html`<i>${S.store.unseen}</i>` : ''}</span>
           <span>${label}</span></button>`)}
     </nav>
 
