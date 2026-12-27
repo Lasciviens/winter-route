@@ -13,7 +13,7 @@ import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r13'
+export const RELEASE = 'r14'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -22,6 +22,7 @@ import { BagView, BagItemBody, CopyBagBody, PrepBody, bagItems } from './views-b
 import { PlanView, MoreView, ShortlistBody, ConflictsBody, SignIn } from './views-plan.js'
 import { WalletBody, CostsBody, WeatherBody, WeatherChip, Safe } from './views-extra.js'
 import { ActivityBody, SafetyBody, OfflineBody } from './views-road.js'
+import { pinNext } from './geocode.js'
 
 const WIDE = '(min-width: 960px)'
 const ceil5 = ms => Math.ceil(ms / 300000) * 300000
@@ -106,6 +107,16 @@ function App() {
   const [pv, bumpPlaces] = useReducer(n => n + 1, 0)
   useEffect(() => onPlaces(bumpPlaces), [])
   useEffect(() => { if (S.store.signedIn) unlockPlaces(S.code()) }, [S.store.signedIn])
+  // A place saved with only a name or an address gets its pin looked up, one at a time.
+  const modelRef = useRef(model); modelRef.current = model
+  useEffect(() => {
+    if (!S.store.signedIn) return
+    let live = true, t = null
+    const nearOf = d => { const day = d.date || d.from; const p = day ? stateAt(modelRef.current, toMs(`${day}T12:00`)).position : null; return p && isFinite(p.lat) && isFinite(p.lon) ? { lat: p.lat, lon: p.lon } : null }
+    const run = async () => { if (!live) return; const more = await pinNext(S, nearOf).catch(() => false); if (live && more) t = setTimeout(run, 1700) }
+    t = setTimeout(run, 1200)
+    return () => { live = false; clearTimeout(t) }
+  }, [S.store.version, S.store.signedIn, Math.floor(now / 60000)])
   // What is in the plan counts as done once its time has passed (by the real clock, not a preview).
   for (const e of model.entries) { e.did = didIt(e, now); if (e.type === 'visit') { const p = placeFor(e); e.pic = p ? placeIcon(p) : null } }
   const date = view.follow ? today : view.date
@@ -227,10 +238,10 @@ function App() {
     if (!c || !cam.follow) return
     let f = null, key = ''
     const mine = tracks.filter(t => t.planned)
-    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => [...t.line, ...(t.spurs || []).flat()]), st.position ? [st.position.lon, st.position.lat] : null]
+    const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.filter(p => !p.other).map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => [...t.line, ...(t.spurs || []).flat()]), st.position ? [st.position.lon, st.position.lat] : null]
     const travelToday = md.all.filter(a => a.today).map(a => a.entryId).join(',')
     if (cam.mode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
-    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.length}|${mine.length}` }
+    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.filter(p => !p.other).length}|${mine.length}` }
     else {
       f = focusFor(model, st, date)
       const n = st.now || {}

@@ -112,3 +112,43 @@ test('malformed changes are rejected one by one', async () => {
   assert.deepEqual(r.results.map(x => x.status), ['invalid', 'invalid', 'ok'])
   assert.equal((await push(CODE_A, { not: 'a list' })).error, 'bad_request')
 })
+
+test('places can be written with plain SQL and reach the phones', async () => {
+  const before = (await pull(CODE_A)).rev
+  await db.exec(`insert into public.temp_trip_places (day, name, address, start_time, minutes, category, note) values ('2030-01-03', 'Old Church', 'Kirkegata 1, Byen', '9:30', 45, 'attraction', 'West door')`)
+  await db.exec(`insert into public.temp_trip_places (name) values ('Some café')`)
+  const p = await pull(CODE_A, before)
+  assert.equal(p.docs.length, 2); assert.ok(p.rev > before, 'each write takes a new revision')
+  const church = p.docs.find(d => d.data.title === 'Old Church')
+  assert.deepEqual({ ...church.data, sort: 0 }, { type: 'visit', plan: 'flexible', sort: 0, title: 'Old Church', cat: 'attraction', status: 'planned', date: '2030-01-03', start: '09:30', dur: 45, notes: 'West door', place: { name: 'Old Church', address: 'Kirkegata 1, Byen' } })
+  assert.equal(p.docs.find(d => d.data.title === 'Some café').data.plan, 'idea')
+
+  // the phone adds the pin; the row shows it; a change in SQL keeps what the phone stored
+  const withPin = { ...church.data, place: { ...church.data.place, lat: 60.1, lon: 10.2, geoq: 'Kirkegata 1, Byen' }, rank: 1 }
+  const r = await push(CODE_B, [{ id: church.id, kind: 'entry', data: withPin, deleted: false, base: church.rev }])
+  assert.equal(r.results[0].status, 'ok')
+  let row = (await db.query(`select * from public.temp_trip_places where id = '${church.id}'`)).rows[0]
+  assert.equal(row.lat, 60.1); assert.equal(row.minutes, 45); assert.equal(row.start_time, '09:30'); assert.equal(row.status, 'planned')
+  await db.exec(`update public.temp_trip_places set status = 'done', start_time = null where id = '${church.id}'`)
+  let doc = (await pull(CODE_A, r.rev)).docs.find(d => d.id === church.id)
+  assert.equal(doc.data.status, 'done'); assert.equal(doc.data.start, undefined); assert.equal(doc.data.rank, 1); assert.equal(doc.data.place.lat, 60.1)
+  // a new address drops the old pin so that it is looked up again
+  await db.exec(`update public.temp_trip_places set address = 'Storgata 5, Byen' where id = '${church.id}'`)
+  doc = (await pull(CODE_A, doc.rev)).docs.find(d => d.id === church.id)
+  assert.deepEqual(doc.data.place, { name: 'Old Church', address: 'Storgata 5, Byen' })
+  await db.exec(`delete from public.temp_trip_places where id = '${church.id}'`)
+  assert.equal((await pull(CODE_A, doc.rev)).docs.find(d => d.id === church.id).deleted, true)
+  assert.equal((await db.query(`select count(*)::int n from public.temp_trip_places where id = '${church.id}'`)).rows[0].n, 0)
+  // what the app adds shows up as a row
+  await push(CODE_A, [{ id: 'e-app', kind: 'entry', data: { type: 'visit', cat: 'cafe', title: 'From the app', date: '2030-01-04', place: { name: 'From the app', lat: 1, lon: 2 } }, deleted: false, base: 0 }])
+  assert.equal((await db.query(`select name, category, day::text from public.temp_trip_places where id = 'e-app'`)).rows[0].day, '2030-01-04')
+})
+test('a bad row is refused with a plain reason, and the browser roles cannot use the places table', async () => {
+  await assert.rejects(db.exec(`insert into public.temp_trip_places (name, category) values ('X', 'museum')`), /category must be/)
+  await assert.rejects(db.exec(`insert into public.temp_trip_places (name, start_time) values ('X', 'noon')`), /start_time/)
+  await assert.rejects(db.exec(`insert into public.temp_trip_places (day) values ('2030-01-03')`), /needs a name/)
+  await assert.rejects(db.exec(`insert into public.temp_trip_places (name, lat) values ('X', 60)`), /both lat and lon/)
+  for (const role of ['anon', 'authenticated']) for (const sql of ['select * from public.temp_trip_places', `insert into public.temp_trip_places (name) values ('x')`]) {
+    await assert.rejects(db.transaction(async tx => { await tx.exec(`set local role ${role}`); await tx.query(sql) }), /permission denied/, `${role}: ${sql}`)
+  }
+})

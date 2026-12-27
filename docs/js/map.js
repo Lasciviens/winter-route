@@ -282,17 +282,17 @@ export class MapController {
     const keep = new Set()
     for (const p of md.places) {
       keep.add(p.entryId)
-      const sig = `${p.lon},${p.lat},${p.cat},${p.status},${p.did},${p.idea},${p.time},${p.title},${p.icon},${p.rank},${selectedId === p.entryId}`
+      const sig = `${p.other},${p.date},${p.lon},${p.lat},${p.cat},${p.status},${p.did},${p.idea},${p.time},${p.title},${p.icon},${p.rank},${selectedId === p.entryId}`
       const cur = this.places.get(p.entryId)
       if (cur && cur.sig === sig) continue
       if (cur) { cur.marker.remove(); cur.label.marker.remove() }
       const icon = p.cat === 'stay' ? 'stay' : entryIcon({ type: 'visit', cat: p.cat, title: p.title, icon: p.icon, place: { name: p.name } })
       const sel = selectedId === p.entryId, done = p.status === 'done' || p.did
-      const m = this._marker(`${iconSvg(icon, 16)}`, `wr-place cat-${p.cat} ${p.idea ? 'idea' : ''} ${done ? 'done' : ''} ${p.timed ? 'timed' : ''} ${p.rank === 1 ? 'top' : ''} ${sel ? 'sel' : ''}`, 'center', () => this.h.onEntry?.(p.entryId))
-      m.getElement().title = p.title
+      const m = this._marker(`${iconSvg(icon, 16)}`, `wr-place cat-${p.cat} ${p.idea ? 'idea' : ''} ${done ? 'done' : ''} ${p.timed ? 'timed' : ''} ${p.rank === 1 ? 'top' : ''} ${sel ? 'sel' : ''} ${p.other ? 'other' : ''}`, 'center', () => this.h.onEntry?.(p.entryId))
+      m.getElement().title = p.other && p.date ? `${p.title} · ${p.date.slice(8, 10)}.${p.date.slice(5, 7)}` : p.title
       m.getElement().setAttribute('aria-label', p.title)
       m.setLngLat([p.lon, p.lat]).addTo(this.map)
-      const label = this._nameLabel(p.title, p.lon, p.lat, `${done ? 'done' : ''} ${p.idea ? 'idea' : ''}`, sel ? 1.2 : p.rank === 1 ? 5.6 : p.timed ? 5.8 : p.idea ? 6.9 : 6.2, p.idea ? 12.6 : 11.4, () => this.h.onEntry?.(p.entryId))
+      const label = this._nameLabel(p.other && p.date ? `${p.title} · ${p.date.slice(8, 10)}.${p.date.slice(5, 7)}` : p.title, p.lon, p.lat, `${done ? 'done' : ''} ${p.idea ? 'idea' : ''} ${p.other ? 'other' : ''}`, sel ? 1.2 : p.other ? 7.4 : p.rank === 1 ? 5.6 : p.timed ? 5.8 : p.idea ? 6.9 : 6.2, p.other ? 13 : p.idea ? 12.6 : 11.4, () => this.h.onEntry?.(p.entryId))
       this.places.set(p.entryId, { marker: m, sig, label })
     }
     for (const [id, v] of this.places) if (!keep.has(id)) { v.marker.remove(); v.label.marker.remove(); this.places.delete(id) }

@@ -55,6 +55,25 @@ by the server and merged on the phone field by field. If both people changed
 the same field, the other phone's value is shown and yours is kept until you
 choose. Each phone asks the server for changes every few seconds while open.
 
+## Places as a table
+
+`public.temp_trip_places` is a view over the saved plan with one row per place
+(`day, name, address, lat, lon, found, start_time, minutes, category, note,
+status`). It can be read and written with ordinary SQL in the Supabase SQL
+editor; each write takes a new revision, so both phones show it within seconds.
+Only `name` is required. Leave `lat`/`lon` empty and a phone looks the address
+up and saves the pin (`found` shows what it matched). What is added in the app
+appears in the view as well. The browser roles cannot use it.
+
+```sql
+insert into public.temp_trip_places (day, name, address, start_time, minutes, category, note)
+values ('2030-01-03', 'Old Church', 'Kirkegata 1, Byen', '13:00', 60, 'attraction', 'West door');
+update public.temp_trip_places set status = 'done' where name = 'Old Church';
+```
+
+On the map, a day shows its own places; zoomed in to a town, the places of the
+other days appear too, smaller and with their date.
+
 ## The catalogue of places
 
 `docs/js/places-data.js` holds the places offered for each day, sealed

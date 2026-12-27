@@ -208,3 +208,131 @@ grant execute on function public.temp_trip_push(text, jsonb)  to anon, authentic
 
 -- Make the two functions visible to the Data API straight away.
 notify pgrst, 'reload schema';
+
+-- ── Places as a plain table ─────────────────────────────────────────────────
+-- temp_trip_places shows every place in the plan, one row each, and can be
+-- written to with ordinary SQL from the SQL editor:
+--
+--   insert into public.temp_trip_places (day, name, address, start_time, minutes, category, note)
+--   values ('2026-12-28', 'Nidaros Cathedral', 'Bispegata 11, Trondheim', '13:00', 60, 'attraction', 'West front first');
+--
+-- It is a window onto temp_trip_docs, not a second copy: what is added in the
+-- app shows up here, and a row added, changed or deleted here reaches both
+-- phones within seconds (each write takes a new revision, which is what the
+-- phones ask for). Leave lat/lon empty and the phone looks the address up and
+-- fills them in. Only `name` is required.
+--   day         date the place belongs to; empty = shortlist
+--   start_time  'HH:MM'; empty = any time that day
+--   minutes     planned length, default 60
+--   category    attraction | restaurant | cafe | meal | walk | shopping | break | custom
+--   status      planned | done | skipped
+--   found       read-only: what the phone's address lookup matched, to check the pin
+-- The browser roles cannot read or write it.
+drop view if exists public.temp_trip_places;
+create view public.temp_trip_places with (security_invoker = true) as
+select d.id,
+       case when d.data->>'date' ~ '^\d{4}-\d{2}-\d{2}$' then (d.data->>'date')::date end as day,
+       d.data->>'title' as name,
+       d.data#>>'{place,address}' as address,
+       case when jsonb_typeof(d.data#>'{place,lat}') = 'number' then (d.data#>>'{place,lat}')::double precision end as lat,
+       case when jsonb_typeof(d.data#>'{place,lon}') = 'number' then (d.data#>>'{place,lon}')::double precision end as lon,
+       d.data#>>'{place,found}' as found,
+       d.data->>'start' as start_time,
+       case when jsonb_typeof(d.data->'dur') = 'number' then (d.data->>'dur')::numeric::integer end as minutes,
+       coalesce(d.data->>'cat', 'custom') as category,
+       d.data->>'notes' as note,
+       coalesce(d.data->>'status', 'planned') as status,
+       d.updated_at
+  from public.temp_trip_docs d
+ where d.kind = 'entry' and not d.deleted and d.data->>'type' = 'visit';
+
+create or replace function public.temp_trip_places_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_trip  uuid;
+  v_rev   bigint;
+  v_id    text;
+  v_data  jsonb;
+  v_place jsonb;
+  v_start text;
+  v_cat   text;
+  v_stat  text;
+begin
+  if tg_op = 'DELETE' then
+    select d.trip_id into v_trip from public.temp_trip_docs d where d.id = old.id and d.kind = 'entry' limit 1;
+    if v_trip is null then return old; end if;
+    update public.temp_trip t set rev = t.rev + 1 where t.id = v_trip returning t.rev into v_rev;
+    update public.temp_trip_docs d set deleted = true, rev = v_rev, updated_at = now(), updated_by = null
+     where d.trip_id = v_trip and d.id = old.id;
+    return old;
+  end if;
+
+  if new.name is null or btrim(new.name) = '' then raise exception 'a place needs a name'; end if;
+  v_start := nullif(btrim(coalesce(new.start_time, '')), '');
+  if v_start is not null then
+    v_start := lpad(left(v_start, 5), 5, '0');
+    if v_start !~ '^([01]\d|2[0-3]):[0-5]\d$' then raise exception 'start_time must look like 13:00'; end if;
+  end if;
+  v_cat := coalesce(nullif(btrim(new.category), ''), 'attraction');
+  if v_cat not in ('attraction', 'restaurant', 'cafe', 'meal', 'walk', 'shopping', 'break', 'custom') then
+    raise exception 'category must be one of attraction, restaurant, cafe, meal, walk, shopping, break, custom';
+  end if;
+  v_stat := coalesce(nullif(btrim(new.status), ''), 'planned');
+  if v_stat not in ('planned', 'done', 'skipped', 'cancelled') then raise exception 'status must be planned, done or skipped'; end if;
+  if (new.lat is null) <> (new.lon is null) then raise exception 'give both lat and lon, or neither'; end if;
+
+  if tg_op = 'INSERT' then
+    select t.id into v_trip from public.temp_trip t order by t.created_at limit 1;
+    if v_trip is null then raise exception 'there is no trip yet'; end if;
+    v_id := coalesce(nullif(btrim(new.id), ''), 'p-' || substr(md5(random()::text || clock_timestamp()::text), 1, 14));
+    if exists (select 1 from public.temp_trip_docs d where d.trip_id = v_trip and d.id = v_id) then raise exception 'id % is already used', v_id; end if;
+    v_data := jsonb_build_object('type', 'visit', 'plan', case when new.day is null then 'idea' else 'flexible' end,
+                                 'sort', round(extract(epoch from clock_timestamp())::numeric, 3));
+  else
+    select d.trip_id, d.data into v_trip, v_data from public.temp_trip_docs d where d.id = old.id and d.kind = 'entry' limit 1;
+    if v_trip is null then return null; end if;
+    v_id := old.id;
+    v_data := v_data - 'date' - 'start' - 'notes';
+  end if;
+
+  -- the place keeps whatever the app stored on it; a changed address drops the old pin unless a new one is given
+  v_place := coalesce(v_data->'place', '{}'::jsonb) || jsonb_build_object('name', btrim(new.name));
+  if tg_op = 'UPDATE' and new.address is distinct from old.address and new.lat is not distinct from old.lat and new.lon is not distinct from old.lon then
+    v_place := v_place - 'lat' - 'lon' - 'geoq' - 'found';
+  elsif new.lat is not null then
+    v_place := v_place || jsonb_build_object('lat', new.lat, 'lon', new.lon);
+  elsif tg_op = 'UPDATE' and old.lat is not null then
+    v_place := v_place - 'lat' - 'lon' - 'geoq' - 'found';
+  end if;
+  if nullif(btrim(coalesce(new.address, '')), '') is null then v_place := v_place - 'address';
+  else v_place := v_place || jsonb_build_object('address', btrim(new.address)); end if;
+
+  v_data := v_data || jsonb_strip_nulls(jsonb_build_object(
+              'title', btrim(new.name), 'cat', v_cat, 'status', v_stat,
+              'date', to_char(new.day, 'YYYY-MM-DD'), 'start', v_start,
+              'dur', coalesce(new.minutes, (v_data->>'dur')::numeric::integer, 60),
+              'notes', nullif(new.note, ''))) || jsonb_build_object('place', v_place);
+
+  update public.temp_trip t set rev = t.rev + 1 where t.id = v_trip returning t.rev into v_rev;
+  if tg_op = 'INSERT' then
+    insert into public.temp_trip_docs (trip_id, id, kind, data, rev) values (v_trip, v_id, 'entry', v_data, v_rev);
+  else
+    update public.temp_trip_docs d set data = v_data, rev = v_rev, updated_at = now(), updated_by = null
+     where d.trip_id = v_trip and d.id = v_id;
+  end if;
+  new.id := v_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists temp_trip_places_write on public.temp_trip_places;
+create trigger temp_trip_places_write
+  instead of insert or update or delete on public.temp_trip_places
+  for each row execute function public.temp_trip_places_write();
+
+revoke all on table public.temp_trip_places from public, anon, authenticated;
+revoke all on function public.temp_trip_places_write() from public, anon, authenticated;
