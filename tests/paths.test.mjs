@@ -62,3 +62,22 @@ test('distances and walking times read naturally', () => {
   assert.equal(walkMin(10), 1); assert.equal(walkMin(750), 10); assert.equal(walkMin(1100), 15)
   assert.equal(fmtMetres(84), '80 m'); assert.equal(fmtMetres(640), '640 m'); assert.equal(fmtMetres(1240), '1.2 km'); assert.equal(fmtMetres(12400), '12 km')
 })
+
+import { roadBetween } from '../docs/js/paths.js'
+test('a ride by road is drawn along the road or not at all: never as a straight line', async () => {
+  forgetPaths()
+  const C = [9.49, 61.5], D = [9.56, 61.53]
+  let calls = 0, asked = ''
+  const fetcher = async url => { calls++; asked = url; return { ok: true, json: async () => answer([[9.4905, 61.5003], [9.52, 61.505], [9.54, 61.52], [9.5597, 61.5298]], 5200) } }
+  assert.equal(roadBetween(C, D, fetcher), null, 'nothing until the road is known')
+  await settle()
+  assert.match(asked, /routed-car\/route\/v1\/driving\//)
+  const r = roadBetween(C, D, fetcher)
+  assert.equal(r.c.length, 4); assert.equal(r.straight, undefined); assert.equal(calls, 1)
+  const back = roadBetween(D, C, fetcher)
+  assert.deepEqual(back.c[0], r.c[3], 'the same road serves the way back'); assert.equal(calls, 1)
+  const failing = async () => { throw new Error('no signal') }
+  assert.equal(roadBetween([10, 61], [10.1, 61.05], failing), null); await settle()
+  assert.equal(roadBetween([10, 61], [10.1, 61.05], failing), null, 'no road, no line')
+  assert.equal(roadBetween(C, [9.4901, 61.5], fetcher), null, 'too near to be a ride')
+})

@@ -19,7 +19,7 @@ const ease = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2)
  *   leg    a stretch of an excursion along its own line    { entryId, title, sub, mode, line, zoom, approx }
  *   pause  a stop on an excursion                          { entryId, title, sub, ll }
  */
-export function buildFilm(model, { name = 'The trip', dates = '', totals = '' } = {}) {
+export function buildFilm(model, { name = 'The trip', dates = '', totals = '', road = null } = {}) {
   const segs = []
   const push = s => { const p = segs[segs.length - 1]; s.at = p ? p.at + p.dur : 0; segs.push(s); return s }
   const js = model.journeys.filter(j => j.status !== 'cancelled' && !j.hidden).sort((a, b) => a.s - b.s)
@@ -45,7 +45,10 @@ export function buildFilm(model, { name = 'The trip', dates = '', totals = '' } 
       if (!e.legs || !did(e) || e.s === null || e.s === undefined || e.s < from - 3600000 || e.s > to) continue
       for (const l of e.legs) {
         if (Array.isArray(l.line) && l.line.length > 1) {
-          const line = new Line(l.line), km = line.len / 1000
+          // a leg known only by its ends follows the road when the road is known; otherwise it is left out, never flown
+          const coords = l.straight ? (road ? road(l.line[0], l.line[l.line.length - 1]) : null) : l.line
+          if (!coords) continue
+          const line = new Line(coords), km = line.len / 1000
           push({ kind: 'leg', dur: clamp(1 + km / 26, 1.2, 3.2), entryId: e.id, title: e.nick || e.title, sub: `${l.name ? `${l.name} · ` : ''}${l.from} → ${l.to}`, mode: l.mode, line, zoom: zoomFor(km * 1.6), approx: !!l.approx, T: e.s })
         } else if (l.stop) {
           const k = model.byId.get(l.stop), at = k && lonLat(k.place)

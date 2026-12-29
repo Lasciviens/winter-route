@@ -8,7 +8,7 @@ import * as S from './store.js'
 import { Safe, Scenery, Live, SeaState } from './views-extra.js'
 import { AboutPlace, Rank, rankOf, openIssue } from './views-places.js'
 import { placeFor } from './places.js'
-import { Scene } from './views-memo.js'
+import { Scene, About, aboutOf } from './views-memo.js'
 
 const clean = o => { const out = {}; for (const [k, v] of Object.entries(o)) if (v !== '' && v !== null && v !== undefined && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) out[k] = v; return out }
 const dayLabel = d => `${weekday(d, true)} ${fmtDate(d)}`
@@ -367,16 +367,17 @@ export function EntryDetail({ app, id, onClose }) {
           <p class="mute">${e.date ? `${weekday(e.date)} ${fmtDate(e.date)}` : e.area ? `Idea for ${e.area}` : 'Shortlist'}${e.onboardOf ? ` · on board ${e.onboardOf.title}` : ''}</p>`}
         ${e.type === 'stay' && html`<p class="detail-times">${fmtDate(e.from)} → ${fmtDate(e.to)}</p>`}
         ${e.type === 'task' && html`<p class="mute">${e.date ? `${weekday(e.date)} ${fmtDate(e.date)}` : ''}${e.start ? ` · ${e.start}` : ''}</p>`}
-        <div class="row-tags">${badge && html`<span class=${`badge ${badge.cls}`}>${badge.text}</span>`}${e.type === 'visit' && !app.over && html`<${Rank} n=${rankOf(e)} />`}${S.isPending(id) && html`<span class="badge wait">not sent yet</span>`}</div>
+        <div class="row-tags">${badge && !(app.over && badge.text === 'Done') && html`<span class=${`badge ${badge.cls}`}>${badge.text}</span>`}${e.type === 'visit' && !app.over && html`<${Rank} n=${rankOf(e)} />`}${S.isPending(id) && html`<span class="badge wait">not sent yet</span>`}</div>
       </div>
     </div>
 
     ${e.scene && html`<${Scene} kind=${e.scene} label=${e.place?.name || e.title} />`}
+    ${app.over && aboutOf(e) && html`<section class="detail-sec"><${About} e=${e} /></section>`}
     ${(e.legs || e.travel || e.xnote || e.flag) && html`<section class="detail-sec">
       ${e.xnote && html`<p>${e.xnote}</p>`}
       ${e.legs && html`<h3>How we went</h3><ol class="legs">${e.legs.map((l, i) => html`<li key=${i}><${Icon} name=${l.stop ? 'pin' : l.mode} size=${15} /><span>${l.stop ? l.name : html`<b>${l.name || (l.mode === 'boat' ? 'Boat' : 'Bus')}</b> · ${l.from} → ${l.to}`}</span></li>`)}</ol>`}
       ${e.travel && html`<p><b>${e.travel.mode === 'bus' ? 'Bus' : 'Ride'}${e.travel.line ? ` ${e.travel.line}` : ''}</b> · ${e.travel.from} → ${e.travel.to}</p>`}
-      ${e.xsrc && html`<p class="field-hint"><b>Dashed lines on the map are approximate.</b> ${e.xsrc}</p>`}
+      ${e.xsrc && html`<p class="field-hint">${e.xsrc}</p>`}
       ${e.flag && html`<p class="note warn"><${Icon} name="info" size=${16} /><span>${e.flag}</span></p>`}
     </section>`}
     ${!app.over && issues.length > 0 && html`<ul class="issues block">${issues.map((i, k) => html`<li key=${k} class=${i.level}><${Icon} name="alert" size=${16} />${i.msg}</li>`)}</ul>`}

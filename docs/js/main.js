@@ -12,11 +12,11 @@ import { mergeExpenses, spentOn } from './logic.js'
 import { ExpensesBody } from './views-money.js'
 import { buildFilm, frameAt } from './film.js'
 import { MemoBody } from './views-memo.js'
-import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './paths.js'
+import { pathBetween, roadBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './paths.js'
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r19'
+export const RELEASE = 'r20'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -137,6 +137,7 @@ function App() {
     const x = extraFor(e.id)
     if (!x) continue
     e.nick = x.nick || null; e.legs = x.legs || null; e.travel = x.travel || null; e.partOf = x.partOf || null
+    e.about = x.about || null
     e.away = !!x.away; e.areaName = x.area || null; e.flag = x.flag || null; e.xnote = x.note || null; e.xsrc = x.src || null; e.scene = x.scene || null
     if (x.icon && !e.icon) e.icon = x.icon
     if (x.nopin) e.place = null // a pin we do not trust is no pin: the saved plan itself is left as it is
@@ -146,7 +147,7 @@ function App() {
   const over = !!model.tripEnd && now >= model.tripEnd
   const firstDay = model.tripStart ? dateOf(model.tripStart) : today, lastDay = model.tripEnd ? dateOf(model.tripEnd) : today
   // The trip as a short film: scenes worked out from the plan and drawn live on the map (see film.js).
-  const film = useMemo(() => { try { return over ? buildFilm(model, { name: S.store.tripName || 'The trip', dates: `${fmtDate(firstDay).slice(0, 5)}–${fmtDate(lastDay)}`, totals: `${Math.round((toMs(lastDay) - toMs(firstDay)) / 86400000) + 1} days · ${Math.round(model.journeys.reduce((n, j) => n + (+model.routes.get(j.route)?.km || 0), 0)).toLocaleString('en-GB')} km` }) : null } catch { return null } }, [model, pv, strict, over])
+  const film = useMemo(() => { try { return over ? buildFilm(model, { name: S.store.tripName || 'The trip', dates: `${fmtDate(firstDay).slice(0, 5)}–${fmtDate(lastDay)}`, totals: `${Math.round((toMs(lastDay) - toMs(firstDay)) / 86400000) + 1} days · ${Math.round(model.journeys.reduce((n, j) => n + (+model.routes.get(j.route)?.km || 0), 0)).toLocaleString('en-GB')} km`, road: (a, b) => roadBetween(a, b)?.c || null }) : null } catch { return null } }, [model, pv, strict, over, pathV])
   const [play, setPlay] = useState(null) // { sec, on } while the film is on screen
   useEffect(() => {
     if (!play || !play.on || !film) return
@@ -291,11 +292,22 @@ function App() {
     for (const e of model.entries) {
       if (e.status === 'cancelled' || e.status === 'skipped' || e.hidden || !(whole || e.date === date)) continue
       const add = (mode, line, name, approx) => { const k = [mode, ...[line[0], line[line.length - 1]].map(String).sort()].join('|'); if (seen.has(k)) return; seen.add(k); out.push({ id: `${e.id}:${seen.size}`, entryId: e.id, name, mode, line, stops: [], planned: !approx, mine: true }) }
-      for (const l of e.legs || []) if (Array.isArray(l.line) && l.line.length > 1) add(l.mode, l.line, l.mode === 'boat' ? e.nick || e.title : l.name || 'Bus', l.approx)
-      if (e.travel) { const a = pin(e.travel.fromRef), b = pin(e.travel.toRef); if (a && b) add(e.travel.mode || 'bus', [a, b], `${e.travel.mode === 'bus' ? 'Bus' : 'Ride'}${e.travel.line ? ` ${e.travel.line}` : ''}`, true) }
+      for (const l of e.legs || []) {
+        if (!Array.isArray(l.line) || l.line.length < 2) continue
+        // a leg we only know the ends of goes along the road, once the road has been looked up
+        const line = l.straight ? roadBetween(l.line[0], l.line[l.line.length - 1])?.c : l.line
+        if (line) add(l.mode, line, l.mode === 'boat' ? e.nick || e.title : l.name || 'Bus', l.approx)
+      }
+      if (e.travel) {
+        const t = e.travel
+        let a = pin(t.fromRef), b = pin(t.toRef)
+        if ((!a || !b || haversine(a, b) < 300) && Array.isArray(t.alt)) { a = pin(t.alt[0]); b = pin(t.alt[1]) }
+        const line = a && b ? roadBetween(a, b)?.c : null
+        if (line) add(t.mode || 'bus', line, `${t.mode === 'bus' ? 'Bus' : 'Ride'}${t.line ? ` ${t.line}` : ''}`, true)
+      }
     }
     return out
-  }, [model, date, pv, over, whole])
+  }, [model, date, pv, over, whole, pathV])
   // The walk to the place we picked, from where the plan puts us (never from a device location).
   const nowK = st.now || {}
   const pos = st.position
