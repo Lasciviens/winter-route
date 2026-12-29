@@ -306,7 +306,12 @@ export class MapController {
   }
   /** A tap on a pin from far out only brings the town closer; from close up it opens the place. */
   _tapPlace(p) {
-    if (this.map.getZoom() >= OPEN_ZOOM) return this.h.onEntry?.(p.entryId)
+    if (this.map.getZoom() >= OPEN_ZOOM) {
+      // several pins on one spot (a museum, its café and its shop): let them be chosen from a list
+      const here = this.map.project([p.lon, p.lat]), near = []
+      for (const [id, v] of this.places) { if (v.marker.getElement().offsetParent === null) continue; const q = this.map.project(v.marker.getLngLat()); if (Math.hypot(q.x - here.x, q.y - here.y) < 24) near.push(id) }
+      return near.length > 1 ? this.h.onSpot?.(near) : this.h.onEntry?.(p.entryId)
+    }
     this.h.onUserMove?.()
     this.flyTo(p.lon, p.lat, 13.2)
   }
@@ -454,6 +459,12 @@ export class MapController {
     if (p.x < this.pad.left + m || p.x > c.clientWidth - this.pad.right - m || p.y < this.pad.top + m || p.y > c.clientHeight - this.pad.bottom - m) {
       this.map.easeTo({ center: this.me.getLngLat(), padding: this.pad, duration: 400, essential: true })
     }
+  }
+  /** Keep a moving point in the middle, at a set zoom: the camera of the film. */
+  follow(lon, lat, zoom) {
+    if (!this.ok || !this.loaded) return
+    this.sig.frame = 'follow'; this.userMoved = false
+    this.map.easeTo({ center: [lon, lat], zoom, padding: this.pad, duration: 260, easing: t => t, essential: true })
   }
   /** Bring a point to the middle of the clear area without changing what is being framed. Never zooms out. */
   centerOn(lon, lat, minZoom = 10) {

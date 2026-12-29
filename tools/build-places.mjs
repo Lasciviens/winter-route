@@ -61,24 +61,27 @@ export function tidy(files) {
  * derives the same value from the code it was given, so the codes themselves
  * are never needed here. The result is safe to publish.
  */
-export function seal(places, hashes, salt = 'winter-route places v1') {
+export function seal(places, hashes, salt = 'winter-route places v1', extras = null) {
   const enc = (key, iv, buf) => { const c = crypto.createCipheriv('aes-256-gcm', key, iv); return Buffer.concat([c.update(buf), c.final(), c.getAuthTag()]) }
   const ck = crypto.randomBytes(32), iv = crypto.randomBytes(12)
   const keys = hashes.map(h => { const kek = crypto.createHash('sha256').update(`${salt}|${h}`).digest(), kiv = crypto.randomBytes(12); return { iv: kiv.toString('base64'), wrap: enc(kek, kiv, ck).toString('base64') } })
-  return { v: 1, salt, iv: iv.toString('base64'), data: enc(ck, iv, Buffer.from(JSON.stringify(places), 'utf8')).toString('base64'), keys }
+  return { v: 1, salt, iv: iv.toString('base64'), data: enc(ck, iv, Buffer.from(JSON.stringify(extras ? { places, extras } : places), 'utf8')).toString('base64'), keys }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   const ki = args.indexOf('--keys')
   const keyFile = ki >= 0 ? args.splice(ki, 2)[1] : null
-  if (!args.length || !keyFile) { console.error('usage: node tools/build-places.mjs --keys <file of code hashes, one per line> <notes.json>...'); process.exit(2) }
+  const xi = args.indexOf('--extras')
+  const extras = xi >= 0 ? JSON.parse(fs.readFileSync(args.splice(xi, 2)[1], 'utf8')) : null // names, legs, expenses: see EXTRAS in places.js
+  if (!args.length || !keyFile) { console.error('usage: node tools/build-places.mjs --keys <file of code hashes, one per line> [--extras <extras.json>] <notes.json>...'); process.exit(2) }
   const hashes = fs.readFileSync(keyFile, 'utf8').split(/\s+/).filter(h => /^[0-9a-f]{64}$/.test(h))
   if (!hashes.length) { console.error('no code hashes in the key file'); process.exit(2) }
   const { places, bad, cut } = tidy(args)
-  const body = `// The catalogue of places, sealed: it names the towns and days of one trip, and\n// this site is public. It opens on a phone that holds an access code (see\n// unlockPlaces in places.js). Built by tools/build-places.mjs; do not edit.\nexport const SEALED = ${JSON.stringify(seal(places, hashes))}\n`
+  const body = `// The catalogue of places, sealed: it names the towns and days of one trip, and\n// this site is public. It opens on a phone that holds an access code (see\n// unlockPlaces in places.js). Built by tools/build-places.mjs; do not edit.\nexport const SEALED = ${JSON.stringify(seal(places, hashes, undefined, extras))}\n`
   fs.writeFileSync(path.join(root, 'docs/js/places-data.js'), body)
   if (cut.length) console.log(`${cut.length} texts shortened:\n  ${cut.join('\n  ')}`)
+  if (extras) console.log(`with extras: ${Object.keys(extras.entries || {}).length} plan items, ${(extras.expenses || []).length} expenses`)
   console.log(`${places.length} places sealed for ${hashes.length} codes` + (bad.length ? `\n${bad.length} left out:\n  ${bad.join('\n  ')}` : ''))
   const by = {}; for (const p of places) by[p.city] = (by[p.city] || 0) + 1
   console.log(Object.entries(by).map(([c, n]) => `${c} ${n}`).join(' · '))
