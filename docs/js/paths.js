@@ -38,14 +38,14 @@ function thin(c, max = 320) {
   return out
 }
 /** Read a router's answer for a to b ([lon, lat]). Returns { c, m } or null when it cannot be trusted. */
-export function readRoute(json, a, b) {
+export function readRoute(json, a, b, far = 350) {
   const r = json && json.code === 'Ok' && Array.isArray(json.routes) ? json.routes[0] : null
   const c = r && r.geometry && r.geometry.coordinates
   if (!Array.isArray(c) || c.length < 2 || !isFinite(r.distance) || r.distance <= 0) return null
   if (!c.every(p => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]))) return null
   // The router starts from the nearest path it knows. An answer that begins or ends far
   // from what was asked (a quay, an island) would draw a walk to somewhere else.
-  if (haversine(c[0], a) > 350 || haversine(c[c.length - 1], b) > 350) return null
+  if (haversine(c[0], a) > far || haversine(c[c.length - 1], b) > far) return null
   return { c: thin(c).map(p => [+(+p[0]).toFixed(5), +(+p[1]).toFixed(5)]), m: Math.round(r.distance) }
 }
 export const straight = (a, b) => ({ c: [a, b], m: Math.round(haversine(a, b)), straight: true })
@@ -64,7 +64,7 @@ export function pathBetween(a, b, fetcher = globalThis.fetch) {
   lookUp(a, b, k, fetcher)
   return straight(a, b)
 }
-async function lookUp(a, b, k, fetcher) {
+async function lookUp(a, b, k, fetcher, host = HOST, far = 350) {
   const now = Date.now()
   if (typeof fetcher !== 'function' || (tried.get(k) || 0) > now - 30000) return
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
@@ -74,14 +74,31 @@ async function lookUp(a, b, k, fetcher) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null
     if (ctrl) timer = setTimeout(() => ctrl.abort(), 9000)
     const at = p => `${(+p[0]).toFixed(5)},${(+p[1]).toFixed(5)}`
-    const res = await fetcher(`${HOST}${at(a)};${at(b)}?overview=full&geometries=geojson`, ctrl ? { signal: ctrl.signal } : undefined)
+    const res = await fetcher(`${host}${at(a)};${at(b)}?overview=full&geometries=geojson`, ctrl ? { signal: ctrl.signal } : undefined)
     if (!res || !res.ok) return
-    const p = readRoute(await res.json(), a, b)
+    const p = readRoute(await res.json(), a, b, far)
     if (!p) return
     load()[k] = p
     save()
     for (const fn of listeners) { try { fn() } catch {} }
   } catch {} finally { clearTimeout(timer) }
+}
+// ── the road between two places, for a bus or a car we took ──
+const ROAD_HOST = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'
+export const ROAD_MIN = 200, ROAD_MAX = 90000
+/**
+ * The way by road from a to b ([lon, lat]), or null while it is not known. It is
+ * looked up once and kept on the phone. There is no straight-line stand-in: a ride
+ * we cannot trace is simply not drawn, since a straight line would look like a flight.
+ */
+export function roadBetween(a, b, fetcher = globalThis.fetch) {
+  if (!a || !b) return null
+  const d = haversine(a, b)
+  if (!(d >= ROAD_MIN && d <= ROAD_MAX)) return null
+  const k = `road:${pathKey(a, b)}`, back = `road:${pathKey(b, a)}`, hit = load()[k] || load()[back]
+  if (hit && Array.isArray(hit.c) && hit.c.length > 1) return hit === load()[k] ? hit : { ...hit, c: [...hit.c].reverse() }
+  lookUp(a, b, k, fetcher, ROAD_HOST, 900)
+  return null
 }
 /** For tests: forget what has been looked up. */
 export function forgetPaths() { mem = {}; tried.clear() }

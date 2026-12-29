@@ -167,7 +167,7 @@ export function AboutPlace({ app, e }) {
   if (!p) return null
   const date = e.date || app.date
   // looking back, only what the place is: no opening hours, tips or how long to allow
-  if (app.over) return html`<div class="about"><section class="detail-sec"><h3>What it is</h3><p>${p.what}</p></section></div>`
+  if (app.over) return null // looking back, what the place was is told once, at the top of its details
   return html`<div class="about">
     <div class="row-tags"><${Rank} n=${rankOf(e)} />${e.date && html`<${OpenChip} o=${openOn(p, e.date)} />`}</div>
     <${Facts} p=${p} date=${date} year=${date.slice(0, 4)} />

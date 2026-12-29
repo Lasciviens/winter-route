@@ -180,3 +180,18 @@ test('the story of the trip: every day of a voyage, nights, and only what we did
   assert.deepEqual(b.visits.map(e => e.id), ['tour', 'shop'], 'timed first; not the plan nobody confirmed, not what was hidden')
   assert.deepEqual(b.inside.get('tour').map(e => e.id), ['meal'], 'the lunch sits inside the tour it was part of')
 })
+
+test('the film leaves out a leg it has no road for, and follows the road when there is one', () => {
+  const d = [
+    { id: 'j', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'A → B', dep: '2031-07-01T08:00', arr: '2031-07-01T10:00', from: { name: 'A', lat: 60, lon: 10 }, to: { name: 'B', lat: 60.5, lon: 11 } } },
+    { id: 'k', kind: 'entry', data: { type: 'transport', mode: 'train', title: 'B → A', dep: '2031-07-02T08:00', arr: '2031-07-02T10:00', from: { name: 'B', lat: 60.5, lon: 11 }, to: { name: 'A', lat: 60, lon: 10 } } },
+    { id: 'out', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: 'Out to the farm', date: '2031-07-01', start: '12:00', dur: 120, status: 'done', place: { name: 'Farm', lat: 60.56, lon: 11.1 } } },
+  ].map(x => ({ ...x, rev: 1 }))
+  const now = toMs('2031-07-05T10:00'), m = buildModel(d)
+  for (const e of m.entries) e.did = didIt(e, now, true)
+  m.byId.get('out').legs = [{ mode: 'bus', name: 'Bus', from: 'B', to: 'Farm', line: [[11, 60.5], [11.1, 60.56]], straight: true, approx: true }]
+  assert.equal(buildFilm(m, { name: 'T' }).segs.some(s => s.kind === 'leg'), false, 'no road known: the leg is not flown')
+  const road = () => [[11, 60.5], [11.02, 60.53], [11.08, 60.54], [11.1, 60.56]]
+  const leg = buildFilm(m, { name: 'T', road }).segs.find(s => s.kind === 'leg')
+  assert.equal(leg.line.c.length, 4, 'with the road, the marker follows it')
+})
