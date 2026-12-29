@@ -13,6 +13,7 @@ import { highlights, nextHighlight, journeyLight, nearStop } from './scenic.js'
 import * as WX from './wx.js'
 import { lookup } from './live.js'
 import * as S from './store.js'
+import { matchExpense, expensePlaces, spentByEntry } from './logic.js'
 
 /** Anything in here that throws is left out instead of taking the page down. */
 export class Safe extends Component {
@@ -502,39 +503,86 @@ export function costSummary(expenses) {
   }
   return { paid, total: paid.a + paid.b, aOwesB }
 }
-export function CostsBody({ app }) {
+export function CostsBody({ app, preset }) {
   const me = S.store.slot || 'a', other = S.partnerSlot()
   const names = { [me]: 'Me', [other]: S.memberName(other, 'Partner') }
-  const list = S.all('expense').sort((x, y) => (y.data.at || 0) - (x.data.at || 0))
+  const { model } = app
+  const days = app.tripDates || []
+  const list = S.all('expense').sort((x, y) => String(x.data.date || '').localeCompare(String(y.data.date || '')) || (x.data.at || 0) - (y.data.at || 0))
   const sum = costSummary(list.map(d => d.data))
   const [title, setTitle] = useState(''); const [amount, setAmount] = useState(''); const [by, setBy] = useState(me); const [split, setSplit] = useState('both')
+  const [date, setDate] = useState(() => preset?.date || (days.includes(app.date) ? app.date : days[days.length - 1] || app.date))
+  const [ref, setRef] = useState(preset?.ref || '')
+  const [picked, setPicked] = useState(!!preset?.ref) // the place was chosen by hand, so it is not guessed again
+  const [view, setView] = useState('day')
   const amt = parseFloat(String(amount).replace(',', '.'))
+  const dm = d => fmtDate(d || '').slice(0, 5)
+  const label = e => `${e.s !== null && e.s !== undefined ? `${timeOf(e.s)} ` : ''}${e.title}${e.type === 'stay' ? ' (stay)' : ''}`
+  const dated = model.entries.filter(e => e.status !== 'cancelled' && e.type !== 'task' && (e.date || e.from)).sort((x, y) => String(x.date || x.from).localeCompare(String(y.date || y.from)) || (x.s ?? 0) - (y.s ?? 0))
+  const guess = !picked && title.trim().length >= 3 ? matchExpense({ title, date, at: date === dateOf(app.now) ? app.now : 0 }, model.entries) : null
+  const where = picked ? ref : guess ? guess.id : ''
   const add = ev => {
     ev.preventDefault()
     if (!title.trim() || !(amt > 0)) return
-    S.change(`Added cost “${title.trim()}”`, () => S.put(S.newId('x'), 'expense', { title: title.trim().slice(0, 80), amount: Math.round(amt * 100) / 100, by, split, date: dateOf(app.T), at: Date.now() }), { quiet: true })
-    setTitle(''); setAmount('')
+    S.change(`Added expense “${title.trim()}”`, () => S.put(S.newId('x'), 'expense', { title: title.trim().slice(0, 80), amount: Math.round(amt * 100) / 100, by, split, date, at: Date.now(), ...(where ? { ref: where } : {}) }), { quiet: true })
+    setTitle(''); setAmount(''); if (!preset?.ref) { setRef(''); setPicked(false) }
   }
+  const placeOf = x => (x.ref ? model.byId.get(x.ref) || null : null)
+  const loose = list.filter(d => !placeOf(d.data))
+  const hints = new Map(loose.map(d => [d.id, matchExpense(d.data, model.entries)]).filter(x => x[1]))
+  const matchAll = () => S.change(`Matched ${hints.size} expense${hints.size === 1 ? '' : 's'} with places`, () => { for (const [id, e] of hints) S.patch(id, { ref: e.id }) })
+  const setPlace = (d, v) => S.change(v ? `Matched “${d.data.title}” with a place` : `Took “${d.data.title}” off its place`, () => S.patch(d.id, { ref: v || undefined }), { quiet: true })
+  // one <select> does for every list: the day's own places first, then the rest of the trip
+  const options = (day, value) => html`<option value="">No place</option>
+    <optgroup label=${`On ${dm(day)}`}>${expensePlaces(model.entries, day).map(e => html`<option key=${e.id} value=${e.id} selected=${e.id === value}>${label(e)}</option>`)}</optgroup>
+    <optgroup label="Another day">${dated.filter(e => !(e.type === 'stay' ? e.from <= day && day <= e.to : e.date === day)).map(e => html`<option key=${e.id} value=${e.id} selected=${e.id === value}>${dm(e.date || e.from)} · ${e.title}</option>`)}</optgroup>`
   const owes = Math.abs(sum.aOwesB) < 0.5 ? null : sum.aOwesB > 0 ? ['a', 'b'] : ['b', 'a']
   const who = s => (s === me ? 'I' : names[s]), whom = s => (s === me ? 'me' : names[s])
-  const booked = app.model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number').reduce((n, e) => n + e.price, 0)
+  const priced = model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number')
+  const booked = priced.reduce((n, e) => n + e.price, 0)
+  const byPlace = spentByEntry(list.map(d => d.data), model.byId)
+  const placeRows = dated.filter(e => byPlace[e.id] || typeof e.price === 'number')
+  const looseSum = loose.reduce((n, d) => n + (+d.data.amount || 0), 0)
+  const row = d => { const x = d.data, e = placeOf(x), hint = hints.get(d.id); return html`<li key=${d.id}>
+      <span class="c-main"><b>${x.title}</b><small>${x.by === me ? 'I' : names[other]} paid · ${x.split === 'both' || !x.split ? 'shared' : x.split === me ? 'for me' : `for ${names[other]}`}${S.isPending(d.id) ? ' · not sent yet' : ''}</small>
+        <span class="c-where">
+          <label class=${`c-sel ${e ? 'set' : ''}`}><${Icon} name="pin" size=${13} /><select aria-label=${`Place for ${x.title}`} value=${e ? e.id : ''} onChange=${ev => setPlace(d, ev.target.value)}>${options(x.date || date, e ? e.id : '')}</select></label>
+          ${!e && hint && html`<button class="c-hint" onClick=${() => setPlace(d, hint.id)}>${hint.title}?</button>`}
+        </span></span>
+      <span class="c-amt">${nok(+x.amount || 0)}</span>
+      <${ConfirmButton} label="" confirm="Delete?" icon="trash" cls="iconbtn quiet delbtn" onConfirm=${() => S.change(`Removed expense “${x.title}”`, () => S.remove(d.id))} /></li>` }
+  const dayList = [...new Set(list.map(d => d.data.date || ''))]
   return html`<div class="stack costs">
     <div class="balance">
-      <p class="balance-big">${owes ? html`${who(owes[0])} ${owes[0] === me ? 'owe' : 'owes'} ${whom(owes[1])} <b>${nok(Math.abs(sum.aOwesB))}</b>` : list.length ? html`<b>All square</b>` : html`<b>Nothing spent yet</b>`}</p>
-      ${list.length > 0 && html`<p class="mute">Spent on the way: ${nok(sum.total)} · I paid ${nok(sum.paid[me])}, ${names[other]} paid ${nok(sum.paid[other])}.${booked ? ` Booked in advance: ${nok(booked)}.` : ''}</p>`}
+      <p class="balance-big">${list.length ? html`<b>${nok(sum.total)}</b> spent on the way` : html`<b>Nothing written down yet</b>`}</p>
+      ${list.length > 0 && html`<p class="mute">${owes ? html`${who(owes[0])} ${owes[0] === me ? 'owe' : 'owes'} ${whom(owes[1])} <b>${nok(Math.abs(sum.aOwesB))}</b>. ` : 'All square between us. '}I paid ${nok(sum.paid[me])}, ${names[other]} paid ${nok(sum.paid[other])}.</p>`}
+      ${booked > 0 && html`<p class="mute">Booked in advance: ${nok(booked)} on ${priced.length} items${list.length ? html` · together <b>${nok(booked + sum.total)}</b>` : ''}.</p>`}
     </div>
     <form class="costform" onSubmit=${add}>
       <div class="grid2"><${Field} label="What"><input value=${title} onInput=${e => setTitle(e.target.value)} placeholder="Lunch, taxi, tickets…" maxlength="80" enterkeyhint="next" /><//>
         <${Field} label="Amount (NOK)"><input value=${amount} onInput=${e => setAmount(e.target.value)} inputmode="decimal" placeholder="0" /><//></div>
+      <div class="grid2">
+        <${Field} label="Day"><select value=${date} onChange=${e => { setDate(e.target.value); if (!preset?.ref) { setRef(''); setPicked(false) } }}>${[...new Set([...days, date])].sort().map(d => html`<option key=${d} value=${d} selected=${d === date}>${weekday(d, true)} ${dm(d)}</option>`)}</select><//>
+        <${Field} label="Where" hint=${guess ? 'Guessed from the name. Change it if it is wrong.' : ''}><select value=${where} onChange=${e => { setRef(e.target.value); setPicked(true) }}>${options(date, where)}</select><//>
+      </div>
       <${Field} label="Paid by"><${Chips} options=${[{ id: me, label: 'Me' }, { id: other, label: names[other] }]} value=${by} onChange=${setBy} /><//>
       <${Field} label="For"><${Chips} options=${[{ id: 'both', label: 'Both of us' }, { id: me, label: 'Only me' }, { id: other, label: `Only ${names[other]}` }]} value=${split} onChange=${setSplit} /><//>
-      <button class="btn primary wide" disabled=${!title.trim() || !(amt > 0)}><${Icon} name="plus" size=${17} />Add cost</button>
+      <button class="btn primary wide" disabled=${!title.trim() || !(amt > 0)}><${Icon} name="plus" size=${17} />Add expense</button>
     </form>
-    ${list.length > 0 && html`<ul class="costlist">${list.map(d => { const x = d.data; return html`<li key=${d.id}>
-      <span class="c-main"><b>${x.title}</b><small>${fmtDate(x.date || '').slice(0, 5)} · ${x.by === me ? 'I' : names[other]} paid · ${x.split === 'both' || !x.split ? 'shared' : x.split === me ? 'for me' : `for ${names[other]}`}${S.isPending(d.id) ? ' · not sent yet' : ''}</small></span>
-      <span class="c-amt">${nok(+x.amount || 0)}</span>
-      <${ConfirmButton} label="" confirm="Delete?" icon="trash" cls="iconbtn quiet delbtn" onConfirm=${() => S.change(`Removed cost “${x.title}”`, () => S.remove(d.id))} /></li>` })}</ul>`}
-    <p class="field-hint">Both phones see the same list. Shared costs are split in half.</p>
+    ${list.length > 0 && html`
+      ${loose.length > 0 && html`<p class="note"><${Icon} name="pin" size=${16} /><span><b>${loose.length} without a place.</b> ${hints.size ? `${hints.size} of them look${hints.size === 1 ? 's' : ''} like a place in the plan.` : 'Choose the place on each line.'}
+        ${hints.size > 0 && html` <button class="linkbtn" onClick=${matchAll}>Match ${hints.size === 1 ? 'it' : `these ${hints.size}`}</button>`}</span></p>`}
+      <${Chips} options=${[{ id: 'day', label: 'By day' }, { id: 'place', label: 'By place' }]} value=${view} onChange=${setView} />
+      ${view === 'day' && dayList.map(d => { const rows = list.filter(x => (x.data.date || '') === d); return html`<section key=${d} class="cday">
+        <h3 class="sec">${d ? `${weekday(d, true)} ${fmtDate(d)}` : 'No day'} <span class="count">${nok(rows.reduce((n, x) => n + (+x.data.amount || 0), 0))}</span></h3>
+        <ul class="costlist">${rows.map(row)}</ul></section>` })}
+      ${view === 'place' && html`<ul class="costlist byplace">
+        ${placeRows.map(e => { const o = byPlace[e.id]; return html`<li key=${e.id}>
+          <button class="c-main c-open" onClick=${() => app.openEntry(e.id)}><b>${e.title}</b><small>${dm(e.date || e.from)}${o ? ` · ${o.n} expense${o.n === 1 ? '' : 's'}` : ''}${typeof e.price === 'number' ? ` · booked ${nok(e.price)}` : ''}</small></button>
+          <span class="c-amt">${nok((o ? o.sum : 0) + (typeof e.price === 'number' ? e.price : 0))}</span></li>` })}
+        ${loose.length > 0 && html`<li><span class="c-main"><b>No place</b><small>${loose.length} expense${loose.length === 1 ? '' : 's'}</small></span><span class="c-amt">${nok(looseSum)}</span></li>`}
+      </ul>`}`}
+    <p class="field-hint">Both phones see the same list. Shared expenses are split in half. Whether expenses show at all is a choice on each phone, under More.</p>
   </div>`
 }
 
@@ -599,7 +647,7 @@ export function ExtrasBlock({ app }) {
     <h3 class="sec">Handy</h3>
     <div class="tiles">
       <button class="tile" onClick=${() => app.open({ type: 'wallet' })}><${Icon} name="wallet" size=${22} /><b>Bookings and search</b><small>References, seats, cabins, tickets</small></button>
-      <button class="tile" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${22} /><b>Costs</b><small>${n ? `${n} saved · who owes whom` : 'Who paid, who owes whom'}</small></button>
+      ${app.money && html`<button class="tile" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${22} /><b>Expenses</b><small>${n ? `${n} written down · by day and by place` : 'What we spent, and where'}</small></button>`}
       <button class="tile" onClick=${() => shareStatus(app)}><${Icon} name="share" size=${22} /><b>Send where we are</b><small>A short message from the timetable</small></button>
       <button class="tile" onClick=${() => exportCalendar(app.model)}><${Icon} name="calendar" size=${22} /><b>Add to calendar</b><small>Departures with a reminder</small></button>
     </div>

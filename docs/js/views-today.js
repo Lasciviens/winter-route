@@ -184,10 +184,9 @@ export function NowCard({ app }) {
       <button class="linkrow" onClick=${() => app.open({ type: 'prep' })}><span>Preparation checklist · <b>${done} of ${prep.length}</b> done</span><${Icon} name="right" size=${16} /></button>`
   } else if (n.kind === 'posttrip') {
     body = html`
-      <p class="kicker"><${Icon} name="check" size=${15} />Trip complete</p>
-      <h2 class="now-title">Back at ${n.place?.name}</h2>
-      <p class="now-line">The last journey ended ${fmtDate(dateOf(n.entry.e))} at ${timeOf(n.entry.e)}. The whole plan stays here: pick any date above.</p>
-      <button class="linkrow" onClick=${() => app.open({ type: 'review' })}><span><b>Trip review</b> · what we did, day by day</span><${Icon} name="right" size=${16} /></button>`
+      <h2 class="now-title">${n.place?.name || 'After the last journey'}</h2>
+      <p class="now-line">Last journey: ${fmtDate(dateOf(n.entry.e))}, arrived ${timeOf(n.entry.e)}. Every day of the plan is still here: pick a date above.</p>
+      <button class="linkrow" onClick=${() => app.open({ type: 'review' })}><span><b>Review</b> · what we did, day by day</span><${Icon} name="right" size=${16} /></button>`
     showNext = false
   } else {
     body = html`<p class="kicker">No plan yet</p><h2 class="now-title">Nothing is scheduled</h2><p class="now-line">Add the first item with the + button.</p>`

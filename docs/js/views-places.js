@@ -6,6 +6,7 @@ import { timeOf, fmtDate, fmtDur, weekday } from './time.js'
 import { hasCoords } from './engine.js'
 import { RANKS, placeById, placeFor, openOn, openIssue, suggestionsFor, openDates } from './places.js'
 import * as S from './store.js'
+import { spentByEntry } from './logic.js'
 
 const dm = d => fmtDate(d).slice(0, 5)
 const catIcon = cat => (CATS.find(c => c.id === cat) || CATS[CATS.length - 1]).icon
@@ -181,7 +182,7 @@ export function reviewData(model, tripDates, today, now) {
   const days = []
   for (const d of tripDates) {
     if (d > today) break
-    const journeys = model.entries.filter(e => e.type === 'transport' && e.s !== null && e.date === d && e.status !== 'cancelled')
+    const journeys = model.entries.filter(e => e.type === 'transport' && e.s !== null && e.date === d && e.status !== 'cancelled').sort((a, b) => a.s - b.s)
     const places = model.entries.filter(e => isPlace(e) && e.date === d).sort((a, b) => (a.s ?? Infinity) - (b.s ?? Infinity) || (a.sort ?? 0) - (b.sort ?? 0))
     if (journeys.length || places.length) days.push({ d, journeys, places })
   }
@@ -195,7 +196,11 @@ export function reviewData(model, tripDates, today, now) {
 export function ReviewBody({ app }) {
   const { model, today } = app
   const r = reviewData(model, app.tripDates, today, app.now)
-  const spent = S.all('expense').reduce((n, x) => n + (+x.data.amount || 0), 0)
+  const costs = app.money ? S.all('expense').map(x => x.data) : []
+  const spent = costs.reduce((n, x) => n + (+x.amount || 0), 0)
+  const paid = spentByEntry(costs, model.byId)
+  const kr = v => `${Math.round(v).toLocaleString('en-GB')} NOK`
+  const areas = (app.areas || []).filter(a => a.been && (a.nights || a.mins >= 45 || a.count))
   const notes = S.all('moment')
   const done = app.st.trip && app.st.trip.phase === 'after'
   const text = () => {
@@ -221,6 +226,12 @@ export function ReviewBody({ app }) {
       ${spent > 0 && html`<div><b>${Math.round(spent).toLocaleString('en-GB')} NOK</b><span>spent on the way</span></div>`}
     </div>
     <p class="sec-hint">Everything in the plan counts as done once its time has passed. Tap <b>Did not go</b> for what we left out, and the stars for how it was.</p>
+    ${areas.length > 0 && html`<section class="detail-sec"><h3>Where we were</h3>
+      <ul class="rareas">${areas.map(a => html`<li key=${a.name}><button onClick=${() => app.showArea(a)} aria-label=${`${a.name}: show on the map`}>
+        <span class=${`ra-ic ${a.nights ? 'bed' : ''}`}><${Icon} name=${a.nights ? 'stay' : 'check'} size=${16} /></span>
+        <span class="ra-main"><b>${a.name}</b><small>${[a.spent, a.count ? `${a.count} place${a.count === 1 ? '' : 's'}` : '', a.first ? (a.first === a.last ? dm(a.first) : `${dm(a.first)}–${dm(a.last)}`) : ''].filter(Boolean).join(' · ')}</small></span>
+        <${Icon} name="map" size=${16} /></button></li>`)}</ul>
+      <p class="field-hint">A bed marks where we slept. Tap a town to see it on the map; its places appear once the map is close.</p></section>`}
     ${best.length >= 2 && html`<section class="detail-sec"><h3>Our favourites</h3><ol class="favs">${best.map(e => html`<li key=${e.id}><span>${'★'.repeat(e.rating)}</span> ${e.title} <span class="mute">${dm(e.date)}</span></li>`)}</ol></section>`}
     ${r.days.map(day => { const title = S.get(`day:${day.d}`)?.data.title; const dn = notes.filter(m => m.data.date === day.d); return html`<section key=${day.d} class="rday">
       <h3 class="sec">${weekday(day.d, true)} ${fmtDate(day.d)}${title ? html` <span class="count">${title}</span>` : ''}</h3>
@@ -230,6 +241,7 @@ export function ReviewBody({ app }) {
         <div class="rp-main">
           <button class="rp-title" onClick=${() => app.openEntry(e.id)}>${e.title}${e.s !== null ? html` <span class="mute">${timeOf(e.s)}</span>` : ''}</button>
           ${went && html`<${Stars} e=${e} />`}
+          ${paid[e.id] && html`<span class="mute small">Spent here: ${kr(paid[e.id].sum)}</span>`}
           ${!went && !skip && html`<span class="mute small">Later today. It counts as done when its time has passed.</span>`}
         </div>
         ${went ? html`<button class="btn small ghost" onClick=${() => S.change(`Did not go: “${e.title}”`, () => S.patch(e.id, { status: 'skipped' }))}>Did not go</button>`

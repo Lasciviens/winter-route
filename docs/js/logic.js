@@ -99,3 +99,51 @@ export function sortBetween(before, after) {
 
 export const addMinutes = (start, dur) => hm(minOfDay(start) + dur)
 export const validRange = (date, start) => isFinite(toMs(`${date}T${start}`))
+
+// ── expenses and the places they belong to ──
+
+const KINDS = [
+  [/\b(lunch|dinner|breakfast|brunch|supper|meal|food|restaurant|pizza|burger|sushi|soup|fish and chips)\b/, e => e.type === 'visit' && (e.cat === 'restaurant' || e.cat === 'meal')],
+  [/\b(coffee|cafe|café|cake|bakery|pastry|bun|waffle|hot chocolate|tea|ice cream)\b/, e => e.type === 'visit' && (e.cat === 'cafe' || e.cat === 'meal')],
+  // a named kind of transport only fits a journey of that kind
+  [/\b(taxi|bus|train|tram|ferry|boat|ship|metro|transfer|seat|fare)\b/, (e, t) => e.type === 'transport' && (!/\b(taxi|bus|train|tram|ferry|boat|ship|metro)\b/.test(t) || (e.mode === 'boat' || e.mode === 'ship' ? /\b(ferry|boat|ship)\b/ : new RegExp(`\\b${e.mode}\\b`)).test(t))],
+  [/\b(hotel|room|night|minibar|city tax)\b/, e => e.type === 'stay'],
+  [/\b(museum|entrance|entry|admission|tour|cable car|funicular|aquarium|sauna|cruise|guide)\b/, e => e.type === 'visit' && e.cat === 'attraction'],
+  [/\b(souvenir|gift|shop|shopping|market|store)\b/, e => e.type === 'visit' && e.cat === 'shopping'],
+]
+const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'our', 'two', 'both', 'ticket', 'tickets', 'nok', 'kr'])
+const words = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9æøåäöü]+/).filter(w => w.length >= 3 && !STOP.has(w))
+/** What an expense can belong to on its day: what we visited, where we slept and how we travelled. */
+export function expensePlaces(entries, date) {
+  return entries.filter(e => e.status !== 'cancelled' && e.status !== 'skipped' && e.type !== 'task' && (e.type === 'stay' ? e.from && e.to && e.from <= date && date <= e.to : e.date === date))
+}
+/**
+ * The plan item an expense most likely belongs to, or null when nothing stands out.
+ * A shared word in the two names counts most ("Aquarium tickets" and "The aquarium");
+ * after that the kind of thing ("lunch" and the one meal of that day).
+ */
+export function matchExpense(x, entries) {
+  if (!x || !x.date) return null
+  const title = String(x.title || '').toLowerCase(), mine = new Set(words(x.title))
+  let best = null, score = 0, tie = false
+  for (const e of expensePlaces(entries, x.date)) {
+    const theirs = new Set([...words(e.title), ...words(e.place?.name)])
+    let s = 0
+    for (const w of mine) if (theirs.has(w)) s += 3
+    for (const [re, is] of KINDS) if (re.test(title) && is(e, title)) { s += 1; break }
+    // written down on the day itself: the clock helps to tell lunch from dinner
+    if (s > 0 && x.at && e.s !== null && e.s !== undefined && e.e && x.at >= e.s - 30 * 60000 && x.at <= e.e + 90 * 60000) s += 0.5
+    if (s > score) { best = e; score = s; tie = false } else if (s === score && s > 0) tie = true
+  }
+  return best && score >= 1 && !tie ? best : null
+}
+/** Sums per plan item: { [entryId]: { sum, n } }, counting only expenses whose place still exists. */
+export function spentByEntry(expenses, byId) {
+  const out = {}
+  for (const x of expenses) {
+    if (!x.ref || (byId && !byId.get(x.ref))) continue
+    const o = out[x.ref] || (out[x.ref] = { sum: 0, n: 0 })
+    o.sum += +x.amount || 0; o.n++
+  }
+  return out
+}

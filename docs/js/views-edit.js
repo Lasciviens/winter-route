@@ -372,7 +372,7 @@ export function EntryDetail({ app, id, onClose }) {
       ${hasCoords(e.board.place) && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place: e.board.place })}><${Icon} name="directions" size=${16} />Directions to boarding</button>`}
     </section>`}
     ${e.arrive && html`<section class="detail-sec"><h3>On arrival</h3><p>${e.arrive}</p></section>`}
-    ${(D.platform || D.stop || D.seat || D.checkin || D.checkout || D.boarding || D.booking || D.cabin || e.resTime || e.price !== undefined || e.headsign) && html`<dl class="facts">
+    ${(D.platform || D.stop || D.seat || D.checkin || D.checkout || D.boarding || D.booking || D.cabin || e.resTime || (app.money && e.price !== undefined) || e.headsign) && html`<dl class="facts">
       ${e.headsign && e.type === 'transport' && html`<div><dt>Destination shown</dt><dd>${e.headsign}</dd></div>`}
       ${D.platform && html`<div><dt>Platform</dt><dd>${D.platform}</dd></div>`}
       ${D.stop && html`<div><dt>Stop</dt><dd>${D.stop}</dd></div>`}
@@ -383,7 +383,7 @@ export function EntryDetail({ app, id, onClose }) {
       ${D.cabin && html`<div><dt>${e.mode === 'ship' ? 'Cabin' : 'Seating'}</dt><dd>${D.cabin}</dd></div>`}
       ${D.booking && html`<div><dt>Booking</dt><dd>${D.booking}</dd></div>`}
       ${e.resTime && html`<div><dt>Reservation</dt><dd>${e.resTime}</dd></div>`}
-      ${e.price !== undefined && html`<div><dt>Price</dt><dd>${money(e.price)}${e.priceNote ? html` <span class="mute">${e.priceNote}</span>` : ''}</dd></div>`}
+      ${app.money && e.price !== undefined && html`<div><dt>Price</dt><dd>${money(e.price)}${e.priceNote ? html` <span class="mute">${e.priceNote}</span>` : ''}</dd></div>`}
     </dl>`}
     ${place && (place.name || place.address) && html`<section class="detail-sec">
       <h3>Place</h3>
@@ -392,6 +392,11 @@ export function EntryDetail({ app, id, onClose }) {
       ${hasCoords(place) && html`<div class="btnrow"><button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>
         <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap({ ...place, name: e.title || place.name }, placeFor(e)?.track) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
     </section>`}
+    ${app.money && e.type !== 'task' && (() => { const mine = S.all('expense').filter(x => x.data.ref === e.id); const total = mine.reduce((n, x) => n + (+x.data.amount || 0), 0); return html`<section class="detail-sec">
+      <h3>Spent here${mine.length ? html` <span class="count">${money(Math.round(total * 100) / 100)}</span>` : ''}</h3>
+      ${mine.length > 0 && html`<ul class="spent-here">${mine.map(x => html`<li key=${x.id}><span>${x.data.title}</span><b>${money(x.data.amount)}</b></li>`)}</ul>`}
+      <div class="btnrow"><button class="btn small ghost" onClick=${() => app.open({ type: 'costs', preset: { ref: e.id, date: e.date || (e.type === 'stay' ? e.from : app.date) } })}><${Icon} name="plus" size=${16} />Add an expense here</button></div>
+    </section>` })()}
     ${e.type === 'visit' && html`<${Safe}><${AboutPlace} app=${app} e=${e} /><//>`}
     ${e.notes && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}
     ${(ticket || link) && html`<div class="btnrow">

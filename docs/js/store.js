@@ -285,7 +285,9 @@ function describe(d, before) {
     else if (d.kind === 'entry' && (x.date !== b.date || x.start !== b.start)) verb = 'moved'
     else if (d.kind === 'entry' && (x.delay || 0) !== (b.delay || 0)) verb = x.delay ? `set +${x.delay} min delay on` : 'cleared the delay on'
   }
-  if (d.kind === 'expense' && !b && !d.deleted) verb = `paid ${x.amount ?? ''} for`
+  // amounts stay out of the notices on a phone that keeps expenses hidden
+  let shown = false; try { shown = localStorage.getItem('wr.money') === '1' } catch {}
+  if (d.kind === 'expense' && !b && !d.deleted) verb = shown ? `paid ${x.amount ?? ''} for` : 'wrote down an expense:'
   if (d.kind === 'ping') verb = 'says'
   if (d.kind === 'moment' && !b && !d.deleted) verb = 'noted'
   return { id: d.id, kind: d.kind, by: d.by, at: d.at || new Date().toISOString(), verb, title: String(title).slice(0, 80) }

@@ -14,6 +14,8 @@ export const MODE_COLORS = { train: '#e03131', bus: '#8f3fd1', boat: '#0c8599', 
 const M = MODE_COLORS
 const modeColor = ['match', ['get', 'mode'], 'train', M.train, 'bus', M.bus, 'boat', M.boat, 'ship', M.ship, 'walk', M.walk, M.train]
 const C = { ink: '#16283a', now: '#ffd43b', paper: '#ffffff' }
+/** Place pins appear from this zoom; further out a town is one marker that says we were there. */
+const PIN_ZOOM = 9.2, OPEN_ZOOM = 11.4
 const fc = features => ({ type: 'FeatureCollection', features })
 const line = (coords, props) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: coords } })
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -190,7 +192,9 @@ export class MapController {
   setPickMode(on) { this.pickMode = !!on; if (this.ok) this.map.getCanvas().style.cursor = on ? 'crosshair' : '' }
   resize() { if (this.ok) this.map.resize() }
   resetNorth() { if (this.ok) this.map.easeTo({ bearing: 0, duration: 300 }) }
-  _zoomClass() { const z = this.map.getZoom(); this.el.classList.toggle('z-far', z < 6.2); this.el.classList.toggle('z-near', z >= 10.5); this.el.classList.toggle('z-town', z >= 11.6) }
+  _zoomClass() { const z = this.map.getZoom(); this.el.classList.toggle('z-far', z < 6.2); this.el.classList.toggle('z-area', z >= PIN_ZOOM); this.el.classList.toggle('z-near', z >= 10.5); this.el.classList.toggle('z-town', z >= 11.6) }
+  /** Looking back at the whole trip: every day's places count alike. */
+  setReview(on) { this.el.classList.toggle('review', !!on); this._declutter() }
 
   /** Draw the current data. `d` = { md, st, selectedId }. */
   update(d) {
@@ -231,16 +235,19 @@ export class MapController {
   }
   /** Named city stops: always readable, and a tap zooms into the place. */
   _hubs(md) {
-    const sig = md.hubs.map(h => `${h.name}|${h.sub}|${h.minor}|${h.here}|${h.today}`).join('#')
+    const sig = md.hubs.map(h => `${h.name}|${h.sub}|${h.minor}|${h.here}|${h.today}|${h.kind || ''}|${h.ahead ? 1 : 0}`).join('#')
     if (sig === this.sig.hubs) return
     this.sig.hubs = sig
     for (const h of this.hubs) h.marker.remove()
     this.hubs = md.hubs.map(h => {
-      const m = this._marker(`<span class="pin"></span><span class="txt"><b>${esc(h.name)}</b><i>${esc(h.sub)}</i></span>`, `wr-hub ${h.minor ? 'minor' : ''} ${h.here ? 'here' : ''} ${h.today ? 'today' : ''}`, 'left', () => this.h.onHub?.(h))
+      // a bed where we slept, a tick where we spent time: it shows at every zoom that we were there
+      const mark = h.kind === 'bed' ? iconSvg('stay', 13) : h.kind === 'been' ? iconSvg('check', 12) : ''
+      const m = this._marker(`<span class="pin ${h.kind || ''} ${h.kind && h.ahead ? 'ahead' : ''}">${mark}</span><span class="txt"><b>${esc(h.name)}</b><i>${esc(h.sub)}</i></span>`, `wr-hub ${h.minor ? 'minor' : ''} ${h.here ? 'here' : ''} ${h.today ? 'today' : ''} ${h.kind ? 'k-' + h.kind : ''}`, 'left', () => this.h.onHub?.(h))
       m.getElement().setAttribute('role', 'button')
-      m.getElement().setAttribute('aria-label', `${h.name}, ${h.sub}. Zoom in.`)
-      m.setLngLat([h.lon, h.lat]).setOffset([h.here ? 22 : -8, 0]).addTo(this.map)
-      return { marker: m, el: m.getElement(), lon: h.lon, lat: h.lat, here: h.here, prio: h.here ? 0 : h.today ? 1 : h.minor ? 6 : 2, w: Math.max(h.name.length * 8.6, h.sub.length * 6.2) + 34, hgt: 38, minZoom: h.minor ? (h.today ? 6.6 : 7.4) : 0 }
+      m.getElement().setAttribute('aria-label', `${h.name}, ${h.kind === 'bed' ? (h.ahead ? 'we will stay here, ' : 'we stayed here, ') : h.kind === 'been' ? 'we spent time here, ' : ''}${h.sub}. Zoom in.`)
+      const dx = h.here ? 22 : h.kind ? -12 : -8
+      m.setLngLat([h.lon, h.lat]).setOffset([dx, 0]).addTo(this.map)
+      return { marker: m, el: m.getElement(), lon: h.lon, lat: h.lat, here: h.here, off: dx, prio: h.here ? 0 : h.today ? 1 : h.kind === 'bed' ? 1.6 : h.minor ? 6 : h.kind ? 1.9 : 2, w: Math.max(h.name.length * 8.6, h.sub.length * 6.2) + (h.kind ? 42 : 34), hgt: 38, minZoom: h.minor ? (h.today ? 6.6 : 7.4) : 0 }
     })
   }
   /** One badge per journey: what kind of transport, and which line or ship. */
@@ -288,7 +295,7 @@ export class MapController {
       if (cur) { cur.marker.remove(); cur.label.marker.remove() }
       const icon = p.cat === 'stay' ? 'stay' : entryIcon({ type: 'visit', cat: p.cat, title: p.title, icon: p.icon, place: { name: p.name } })
       const sel = selectedId === p.entryId, done = p.status === 'done' || p.did
-      const m = this._marker(`${iconSvg(icon, 16)}`, `wr-place cat-${p.cat} ${p.idea ? 'idea' : ''} ${done ? 'done' : ''} ${p.timed ? 'timed' : ''} ${p.rank === 1 ? 'top' : ''} ${sel ? 'sel' : ''} ${p.other ? 'other' : ''}`, 'center', () => this.h.onEntry?.(p.entryId))
+      const m = this._marker(`${iconSvg(icon, 16)}`, `wr-place cat-${p.cat} ${p.idea ? 'idea' : ''} ${done ? 'done' : ''} ${p.timed ? 'timed' : ''} ${p.rank === 1 ? 'top' : ''} ${sel ? 'sel' : ''} ${p.other ? 'other' : ''}`, 'center', () => this._tapPlace(p))
       m.getElement().title = p.other && p.date ? `${p.title} · ${p.date.slice(8, 10)}.${p.date.slice(5, 7)}` : p.title
       m.getElement().setAttribute('aria-label', p.title)
       m.setLngLat([p.lon, p.lat]).addTo(this.map)
@@ -296,6 +303,12 @@ export class MapController {
       this.places.set(p.entryId, { marker: m, sig, label })
     }
     for (const [id, v] of this.places) if (!keep.has(id)) { v.marker.remove(); v.label.marker.remove(); this.places.delete(id) }
+  }
+  /** A tap on a pin from far out only brings the town closer; from close up it opens the place. */
+  _tapPlace(p) {
+    if (this.map.getZoom() >= OPEN_ZOOM) return this.h.onEntry?.(p.entryId)
+    this.h.onUserMove?.()
+    this.flyTo(p.lon, p.lat, 13.2)
   }
   /** Places worth offering today that are not in the plan: smaller, dashed, and named when zoomed in. */
   _suggested(list) {
@@ -381,7 +394,7 @@ export class MapController {
     const c = this.map.getContainer(), W = c.clientWidth, H = c.clientHeight
     const me = this.me ? this.map.project(this.me.getLngLat()) : null
     if (me) placed.push([me.x - 24, me.y - 24, me.x + 24, me.y + 24])
-    for (const v of this.places.values()) { const q = this.map.project(v.marker.getLngLat()); placed.push([q.x - 10, q.y - 12, q.x + 10, q.y + 12]) }
+    for (const v of this.places.values()) { if (v.marker.getElement().offsetParent === null) continue; const q = this.map.project(v.marker.getLngLat()); placed.push([q.x - 10, q.y - 12, q.x + 10, q.y + 12]) } // a pin that is not shown takes no room
     const hits = box => placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])
     const edge = W - Math.max(12, this.pad.right - 14)
     for (const l of all.sort((a, b) => a.prio - b.prio)) {
@@ -403,7 +416,7 @@ export class MapController {
       const hub = !l.dx
       // a city name flips to the left of its dot when it would run off the right side
       const flip = hub && p.x + l.w > edge
-      if (hub && l.flip !== flip) { l.flip = flip; l.el.classList.toggle('flip', flip); l.marker.setOffset([flip ? -(l.el.offsetWidth - 9) - (l.here ? 30 : 0) : (l.here ? 22 : -8), 0]) }
+      if (hub && l.flip !== flip) { l.flip = flip; l.el.classList.toggle('flip', flip); l.marker.setOffset([flip ? -(l.el.offsetWidth - 9) - (l.here ? 30 : 0) : (l.off ?? (l.here ? 22 : -8)), 0]) }
       const box = flip ? [p.x - l.w, p.y - l.hgt / 2, p.x + 10, p.y + l.hgt / 2] : [p.x - 8 + (l.dx || 0), p.y - l.hgt / 2, p.x + l.w + (l.dx || 0), p.y + l.hgt / 2]
       let hide = z < l.minZoom || p.x < -60 || p.y < -40 || p.x > W + 60 || p.y > H + 40
       if (!hide && hits(box)) hide = l.prio > 0

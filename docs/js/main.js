@@ -3,7 +3,7 @@
 // device and is never saved or sent to the other phone.
 import { html, render, useEffect, useMemo, useReducer, useRef, useState } from '../vendor/preact-htm.js'
 import * as S from './store.js'
-import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom, didIt } from './engine.js'
+import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom, didIt, areasOf } from './engine.js'
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
@@ -12,7 +12,7 @@ import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r15'
+export const RELEASE = 'r16'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -47,7 +47,7 @@ function summarize(st, T) {
   if (n.kind === 'visit') return { icon: entryIcon(e), text: e.title, sub: n.leave ? `leave by ${timeOf(n.leave.leaveByMs)}` : `until ${timeOf(e.e)}`, right: fmtDur(Math.round(n.leftMs / 60000)), small: 'left' }
   if (n.kind === 'arrived') return { icon: entryIcon(e), text: `Arrived · ${n.place?.name}`, sub: n.nextItem ? `next ${n.nextItem.title}` : '', right: '100%', small: timeOf(e.e) }
   if (n.kind === 'pretrip') return { icon: 'today', text: 'Before the trip', sub: `${e.line} ${fmtDate(e.date)} ${timeOf(e.s)}`, right: fmtCountdown(n.inMs), small: 'to departure' }
-  if (n.kind === 'posttrip') return { icon: 'check', text: 'Trip complete', sub: n.place?.name || '', right: '', small: '' }
+  if (n.kind === 'posttrip') return { icon: 'map', text: S.store.tripName || 'The whole trip', sub: n.place?.name || '', right: '', small: '' }
   if (n.kind === 'free') return { icon: 'today', text: 'Unplanned time', sub: n.nextItem ? `then ${n.nextItem.title} ${timeOf(n.nextItem.s)}` : '', right: n.nextItem && dateOf(n.nextItem.s) === st.date ? fmtDur(Math.floor(n.usableMin ?? n.freeMin)) : '', small: 'free' }
   return { icon: 'today', text: 'No plan yet', sub: '', right: '', small: '' }
 }
@@ -103,6 +103,9 @@ function App() {
   const setTheme = t => { setThemeRaw(t); lsSet('wr.theme', t); applyTheme(t) }
   const [awake, setAwakeRaw] = useState(() => lsGet('wr.awake', '1') === '1')
   const setAwake = on => { setAwakeRaw(on); lsSet('wr.awake', on ? '1' : '0') }
+  // Expenses and prices are hidden on a phone until it is asked to show them.
+  const [money, setMoneyRaw] = useState(() => lsGet('wr.money', '0') === '1')
+  const setMoney = on => { setMoneyRaw(!!on); lsSet('wr.money', on ? '1' : '0') }
 
   const model = useMemo(() => buildModel(S.store.docs.values()), [S.store.version])
   // The catalogue of places opens with the access code once we are signed in.
@@ -125,7 +128,7 @@ function App() {
   const T = view.follow ? now : toMs(`${date}T${hm(view.min)}`)
   const st = useMemo(() => stateAt(model, T), [model, T])
   const plan = useMemo(() => dayPlan(model, date), [model, date])
-  const md = useMemo(() => mapData(model, date, T), [model, date, T, pv])
+  const md = useMemo(() => mapData(model, date, T, now), [model, date, T, pv, Math.floor(now / 300000)])
   const tripDates = useMemo(() => {
     const a = model.trip.prep || model.trip.start || (model.tripStart ? dateOf(model.tripStart) : today)
     const b = model.trip.end || (model.tripEnd ? dateOf(model.tripEnd) : a)
@@ -133,6 +136,13 @@ function App() {
     for (let d = a; d <= b && out.length < 60; d = addDays(d, 1)) out.push(d)
     return out
   }, [model, today])
+
+  // The trip is over and we are looking from outside its days: the app turns to looking back.
+  const over = !!model.tripEnd && now >= model.tripEnd
+  const review = over && tripDates.length > 0 && (date > tripDates[tripDates.length - 1] || date < tripDates[0])
+  const areas = useMemo(() => { try { return areasOf(model, now) } catch { return [] } }, [model, Math.floor(now / 300000)])
+  const camMode = review && cam.mode === 'day' ? 'trip' : cam.mode
+  useEffect(() => { ctl.current?.setReview(over) }, [over, mapState.ready])
 
   const defaultMin = d => {
     const d0 = toMs(d), d1 = toMs(addDays(d, 1))
@@ -184,7 +194,8 @@ function App() {
     if (!S.store.signedIn || ctl.current || !mapEl.current) return
     const c = new MapController(mapEl.current, {
       onStatus: s => { setMapState(m => ({ ...m, ...s, ready: (m.ready || 0) + 1 })); if (s.fallback && s.base) setBaseRaw(s.base) },
-      onHub: h => { setCam(x => ({ ...x, follow: false })); ctl.current?.flyTo(h.lon, h.lat, h.minor ? 11.5 : 12.4) },
+      // a tap on a town only brings it closer: its places can be opened once they are in view
+      onHub: h => { setCam(x => ({ ...x, follow: false })); if (h.bounds) ctl.current?.frame(h.bounds, 13.2, `area:${h.name}`, true); else ctl.current?.flyTo(h.lon, h.lat, h.minor ? 11.5 : 12.4) },
       onUserMove: () => setCam(x => (x.follow ? { ...x, follow: false } : x)),
       onBearing: b => setBearing(Math.round(b)),
       onEntry: id => openEntryRef.current?.(id),
@@ -241,16 +252,16 @@ function App() {
     const mine = tracks.filter(t => t.planned)
     const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.filter(p => !p.other).map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => [...t.line, ...(t.spurs || []).flat()]), st.position ? [st.position.lon, st.position.lat] : null]
     const travelToday = md.all.filter(a => a.today).map(a => a.entryId).join(',')
-    if (cam.mode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
-    else if (cam.mode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.filter(p => !p.other).length}|${mine.length}` }
+    if (camMode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
+    else if (camMode === 'day') { f = { bounds: boundsOf(dayPts()), maxZoom: travelToday ? 12 : 12.6 }; key = `day|${date}|${travelToday}|${md.places.filter(p => !p.other).length}|${mine.length}` }
     else {
       f = focusFor(model, st, date)
       const n = st.now || {}
       key = `leg|${date}|${n.kind}|${n.entry?.id || ''}|${n.fromStop?.name || ''}|${n.nextStop?.name || ''}|${n.shoreNow?.id || ''}`
     }
     if (!f || !f.bounds) { f = { bounds: boundsOf(dayPts()) || boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[a.coords.length - 1]])), maxZoom: 12 }; key += '|fallback' }
-    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, cam.mode !== 'trip')
-  }, [cam.follow, cam.mode, cam.nonce, md, st, tracks, sheetH, wide, mapState.ready])
+    if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, camMode !== 'trip')
+  }, [cam.follow, camMode, cam.nonce, md, st, tracks, sheetH, wide, mapState.ready])
   // After "Next" (and a typed time): glide to where the plan puts us at that moment.
   // Close in for a stop or a place, wider while a journey is under way.
   useEffect(() => {
@@ -278,6 +289,11 @@ function App() {
     setGoal({ name: place.name || place.n || 'Place', lon: to[0], lat: to[1] })
     if (d >= WALK_MIN && d <= WALK_MAX) c.frame(boundsOf([here, to]), 15.4, `goal:${to}`, true)
     else c.flyTo(to[0], to[1], 14.5)
+  }
+  const showArea = a => {
+    setModal(null); setCam(c => ({ ...c, follow: false }))
+    if (!wide) { setTab('map'); ctl.current?.setPadding(padFor(peekH, full)) }
+    if (a.bounds) ctl.current?.frame(a.bounds, 13.2, `area:${a.name}`, true)
   }
   const showOnMap = (place, track = place.track) => {
     setCam(c => ({ ...c, follow: false }))
@@ -317,7 +333,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE, money, setMoney, over, review, areas, showArea }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -360,7 +376,7 @@ function App() {
     if (m.type === 'shortlist') return html`<${Sheet} title="Shortlist" kicker="Ideas without a date" onClose=${close} tall=${true}><${ShortlistBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'conflicts') return html`<${Sheet} title="Edits to settle" onClose=${close}><${ConflictsBody} onClose=${close} /><//>`
     if (m.type === 'wallet') return html`<${Sheet} title="Bookings" kicker="And search" onClose=${close} tall=${true}><${WalletBody} app=${app} /><//>`
-    if (m.type === 'costs') return html`<${Sheet} title="Costs" kicker="On the way" onClose=${close} tall=${true}><${CostsBody} app=${app} /><//>`
+    if (m.type === 'costs') return html`<${Sheet} title="Expenses" kicker="What we spent, and where" onClose=${close} tall=${true}><${Safe}><${CostsBody} app=${app} preset=${m.preset} /><//><//>`
     if (m.type === 'activity') return html`<${Sheet} title="From the other phone" kicker="Recent changes" onClose=${close} tall=${true}><${ActivityBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'safety') return html`<${Sheet} title="If something goes wrong" kicker="Emergency and key information" onClose=${close} tall=${true}><${SafetyBody} app=${app} /><//>`
     if (m.type === 'offline') return html`<${Sheet} title="Ready for no signal" kicker="Tunnels and open sea" onClose=${close} tall=${true}><${OfflineBody} app=${app} /><//>`
@@ -396,8 +412,8 @@ function App() {
       <div class="mapctl">
         ${!cam.follow && html`<button class="mapbtn follow" onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} /><span class="wideonly">Follow plan</span></button>`}
         ${wide || modes ? html`<div class="seg" role="group" aria-label="Map view">
-          ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${cam.mode === id && cam.follow ? 'on' : ''} aria-pressed=${cam.mode === id && cam.follow} onClick=${() => { setModes(false); setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 })) }}>${label}</button>`)}
-        </div>` : html`<button class="mapbtn round modebtn" aria-label="Choose what the map shows: day, now or trip" aria-expanded="false" onClick=${() => setModes(true)}>${cam.mode === 'day' ? 'Day' : cam.mode === 'leg' ? 'Now' : 'Trip'}</button>`}
+          ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].filter(x => !(review && x[0] === 'day')).map(([id, label]) => html`<button key=${id} class=${camMode === id && cam.follow ? 'on' : ''} aria-pressed=${camMode === id && cam.follow} onClick=${() => { setModes(false); setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 })) }}>${label}</button>`)}
+        </div>` : html`<button class="mapbtn round modebtn" aria-label="Choose what the map shows: day, now or trip" aria-expanded="false" onClick=${() => setModes(true)}>${camMode === 'day' ? 'Day' : camMode === 'leg' ? 'Now' : 'Trip'}</button>`}
         ${bearing !== 0 && html`<button class="mapbtn round" aria-label="Rotate the map north up" onClick=${() => ctl.current?.resetNorth()}><span style=${`display:inline-block;transform:rotate(${-bearing}deg)`}><${Icon} name="up" size=${18} /></span></button>`}
         ${!wide && (tab === 'map'
           ? html`<button class="mapbtn round" aria-pressed=${full} aria-label=${full ? 'Leave the full-size map' : 'Full-size map'} onClick=${() => setFull(!full)}><${Icon} name=${full ? 'collapse' : 'expand'} size=${18} /></button>`
@@ -420,28 +436,36 @@ function App() {
 
     <section class="panel" ref=${sheetEl} aria-label="Day panel">
       ${!wide && panelTab === 'today' && html`<div class="grab" onPointerDown=${dragSheet} role="button" tabindex="0" aria-label="Resize the panel" onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab(peek ? 'today' : 'map') } }}><i></i></div>`}
-      ${panelTab === 'today' && (!peek || slide) && timeBar}
-      ${panelTab === 'today' && peek && html`<div class="strip">
+      ${panelTab === 'today' && !review && (!peek || slide) && timeBar}
+      ${panelTab === 'today' && peek && review && html`<div class="strip">
+        <button class="strip-go" onClick=${() => setTab('today')} aria-label="Open the review of the trip">
+          <span class="strip-ic"><${Icon} name="map" size=${17} /></span>
+          <span class="strip-main"><b>${S.store.tripName || 'The whole trip'}</b><small>${fmtDate(dateOf(model.tripStart)).slice(0, 5)}–${fmtDate(dateOf(model.tripEnd))} · tap a town to look closer</small></span></button>
+        <button class="btn small nextbtn" onClick=${() => setTab('today')}>Review<${Icon} name="right" size=${16} /></button></div>`}
+      ${panelTab === 'today' && peek && !review && html`<div class="strip">
         <button class=${`strip-time ${view.follow ? 'live' : 'preview'} ${slide ? 'on' : ''}`} aria-expanded=${slide} aria-label=${`${hm(curMin)}. ${slide ? 'Hide' : 'Show'} the time slider`} onClick=${() => setSlide(!slide)}><b>${hm(curMin)}</b><span>${view.follow ? 'now' : 'preview'}</span></button>
         <button class="strip-go" onClick=${() => setTab('today')} aria-label=${`${sum.text}. Open the day`}>
           <span class=${`strip-ic ${sum.tone || ''}`}><${Icon} name=${sum.icon} size=${17} /></span>
           <span class="strip-main"><b>${sum.text}</b><small>${[sum.right, sum.small].filter(Boolean).join(' ') || sum.sub}</small></span></button>
         <button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button></div>`}
       <div class="panel-scroll" key=${panelTab}>
-        ${panelTab === 'today' && !peek && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
+        ${panelTab === 'today' && !peek && review && html`<div class="page reviewpage">
+          <header class="pagehead"><p class="kicker">${S.store.tripName || 'Trip'} · ${fmtDate(dateOf(model.tripStart)).slice(0, 5)}–${fmtDate(dateOf(model.tripEnd))}</p><h1>Review</h1></header>
+          <${Safe}><${ReviewBody} app=${app} /><//></div>`}
+        ${panelTab === 'today' && !peek && !review && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
           <div class="btnrow wrap pad"><button class="btn" onClick=${addNew}><${Icon} name="plus" size=${18} />Add</button>
             <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button>
             <button class="btn ghost" onClick=${() => open({ type: 'wallet' })}><${Icon} name="wallet" size=${18} />Bookings</button>
-            <button class="btn ghost" onClick=${() => open({ type: 'costs' })}><${Icon} name="coins" size=${18} />Costs</button></div>`}
+            ${money && html`<button class="btn ghost" onClick=${() => open({ type: 'costs' })}><${Icon} name="coins" size=${18} />Expenses</button>`}</div>`}
         ${panelTab === 'plan' && html`<${PlanView} app=${app} />`}
         ${panelTab === 'more' && html`<${MoreView} app=${app} />`}
       </div>
     </section>
 
-    ${(tab === 'today' || tab === 'map') && !pick && !full && (wide || peek || sheet === 'half') && html`<button class="fab" onClick=${addNew} aria-label="Add to the plan"><${Icon} name="plus" size=${26} /></button>`}
+    ${(tab === 'today' || tab === 'map') && !pick && !full && !review && (wide || peek || sheet === 'half') && html`<button class="fab" onClick=${addNew} aria-label="Add to the plan"><${Icon} name="plus" size=${26} /></button>`}
 
     <nav class="tabbar" aria-label="Sections">
-      ${[['map', 'Map', 'map'], ['today', 'Today', 'today'], ['plan', 'Plan', 'plan'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
+      ${[['map', 'Map', 'map'], ['today', review ? 'Review' : 'Today', review ? 'attraction' : 'today'], ['plan', 'Plan', 'plan'], ['more', 'More', 'settings']].filter(t => !(wide && t[0] === 'map')).map(([id, label, icon]) => html`
         <button key=${id} class=${tab === id || (wide && id === 'today' && tab === 'map') ? 'on' : ''} aria-current=${tab === id ? 'page' : undefined} onClick=${() => setTab(id)}>
           <span class="tab-ic"><${Icon} name=${icon} size=${22} />${id === 'more' && S.store.conflicts.length > 0 ? html`<i class="warn">!</i>` : id === 'more' && S.store.unseen > 0 ? html`<i>${S.store.unseen}</i>` : ''}</span>
           <span>${label}</span></button>`)}
