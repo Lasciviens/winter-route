@@ -1114,3 +1114,5 @@ button.c-sel { font: inherit; font-size: 0.8rem; font-weight: 650; cursor: point
 /* after the trip every pin is a place we were at: no tick needed on each */
 .review .wr-place.done::after { display: none; }
 .about-h { margin: 6px 0 0; font-size: 0.74rem; font-weight: 740; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); }
+.plan-note { margin: 4px 0; } .plan-note summary { cursor: pointer; padding: 6px 0; font-size: 0.84rem; color: var(--mute); } .plan-note p { color: var(--ink-2); }
+.ka-asks { display: grid; gap: 6px; padding: 2px 0 8px 18px; list-style: disc; color: var(--ink-2); font-size: 0.9rem; }

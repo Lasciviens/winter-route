@@ -30,7 +30,7 @@ export const extraFor = id => (id && EXTRAS.entries[id]) || null
 export function loadPlaces(list, extras = null) {
   PLACES = Array.isArray(list) ? list : []
   const x = extras && typeof extras === 'object' ? extras : {}
-  EXTRAS = { entries: x.entries && typeof x.entries === 'object' ? x.entries : {}, days: x.days && typeof x.days === 'object' ? x.days : {}, expenses: Array.isArray(x.expenses) ? x.expenses : [], total: +x.total || 0 }
+  EXTRAS = { entries: x.entries && typeof x.entries === 'object' ? x.entries : {}, days: x.days && typeof x.days === 'object' ? x.days : {}, expenses: Array.isArray(x.expenses) ? x.expenses : [], total: +x.total || 0, questions: Array.isArray(x.questions) ? x.questions : [] }
   byId = new Map(PLACES.map(p => [p.id, p]))
   // Where each town is: the middle of its places.
   CITY = new Map()

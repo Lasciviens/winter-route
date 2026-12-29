@@ -143,7 +143,7 @@ export function MemoBody({ app, only = null }) {
       ? (() => { const k = kids.find(x => x.id === l.stop); return html`<${Line} key=${i} app=${app} e=${k || null} icon=${k ? entryIcon(k) : 'pin'} cls="sub" title=${l.name || (k && k.title)} sub=${k && k.xnote ? k.xnote : ''} open=${!!k && openId === k.id} onToggle=${toggle} />` })()
       : html`<${Line} key=${i} app=${app} icon=${l.mode} cls="sub" tone=${`mode-${l.mode}`} title=${l.name || (l.mode === 'boat' ? 'Boat' : 'Bus')} sub=${`${l.from} → ${l.to}`} />`)}
     ${kids.filter(k => !(e.legs || []).some(l => l.stop === k.id)).map(k => html`<${Line} key=${k.id} app=${app} e=${k} icon=${entryIcon(k)} cls="sub" title=${k.title} open=${openId === k.id} onToggle=${toggle} />`)}
-    ${e.flag && html`<li class="mflag"><${Icon} name="info" size=${14} />${e.flag}</li>`}` }
+` }
   if (only && !days[0]) return html`<p class="empty">Nothing is recorded for this day.</p>`
   return html`<div class="memo" ref=${box}>
     ${!only && html`<header class="memo-head">
@@ -156,7 +156,7 @@ export function MemoBody({ app, only = null }) {
       <h2>Where we were</h2>
       <ul>${where.map(x => html`<li key=${x.name}><button onClick=${x.go}><${Icon} name=${x.bed ? 'stay' : 'pin'} size=${16} /><b>${x.name}</b><small>${x.line}</small></button></li>`)}</ul>
     </section>`}`}
-    ${days.map(day => { const title = S.get(`day:${day.d}`)?.data.title, n = (app.memDays || []).indexOf(day.d) + 1, dn = notes.filter(m => m.data.date === day.d), flags = EXTRAS.days[day.d]?.flags || [], sp = spentDay(day.d)
+    ${days.map(day => { const title = S.get(`day:${day.d}`)?.data.title, n = (app.memDays || []).indexOf(day.d) + 1, dn = notes.filter(m => m.data.date === day.d), sp = spentDay(day.d)
       const empty = !day.rides.length && !day.visits.length && !day.nights.length
       return html`<section key=${day.d} class="memo-day" data-day=${day.d}>
         ${!only && html`<header><div><p>Day ${n} · ${longDay(day.d)}</p><h2>${title || longDay(day.d)}</h2></div>
@@ -168,7 +168,6 @@ export function MemoBody({ app, only = null }) {
           ${day.nights.map(nt => html`<${Line} key=${`n${nt.e.id}`} app=${app} e=${nt.aboard ? null : nt.e} icon="stay" tone="night" title=${nt.aboard ? `Night on board ${shipName(nt.e)}` : `Night at ${nt.e.title}`} open=${openId === nt.e.id} onToggle=${toggle} />`)}
         </ul>
         ${dn.length > 0 && html`<ul class="memo-notes">${dn.map(m => html`<li key=${m.id}>“${m.data.text}”</li>`)}</ul>`}
-        ${flags.map((f, k) => html`<p key=${k} class="mflag"><${Icon} name="info" size=${14} />${f}</p>`)}
         ${sp > 0 && html`<p class="memo-spent">Spent this day: <b>${nok(Math.round(sp))}</b></p>`}
       </section>` })}
     ${!only && html`<div class="btnrow wrap"><button class="btn ghost" onClick=${share}><${Icon} name="share" size=${17} />Share as text</button></div>`}
@@ -180,9 +179,11 @@ export function KeptAside({ app }) {
   const { model } = app
   const inTrip = e => e.type === 'visit' && e.date && (app.memDays || []).includes(e.date)
   const hidden = model.entries.filter(e => e.hidden && e.type !== 'task')
-  const open = app.strict ? model.entries.filter(e => inTrip(e) && !e.hidden && e.status !== 'done' && e.status !== 'skipped' && e.status !== 'cancelled') : []
+  const chores = model.entries.filter(e => inTrip(e) && e.chore && !e.hidden && e.status !== 'skipped' && e.status !== 'cancelled')
+  const open = app.strict ? model.entries.filter(e => inTrip(e) && !e.hidden && !e.chore && e.status !== 'done' && e.status !== 'skipped' && e.status !== 'cancelled') : []
   const skipped = model.entries.filter(e => inTrip(e) && !e.hidden && e.status === 'skipped')
-  if (!hidden.length && !open.length && !skipped.length) return null
+  const asks = EXTRAS.questions || []
+  if (!hidden.length && !open.length && !skipped.length && !chores.length && !asks.length) return null
   const row = (e, btns) => html`<li key=${e.id}><button class="ka-main" onClick=${() => app.openEntry(e.id)}><b>${e.title}</b><small>${e.date ? `${weekday(e.date, true)} ${dm(e.date)}` : e.from ? dm(e.from) : 'no date'}</small></button>${btns}</li>`
   const set = (e, status, label) => S.change(`${label}: “${e.title}”`, () => S.patch(e.id, { status }))
   return html`<section class="block">
@@ -191,6 +192,11 @@ export function KeptAside({ app }) {
       <ul class="kalist">${open.map(e => row(e, html`<button class="btn small" onClick=${() => set(e, 'done', 'We went')}>We went</button><button class="btn small ghost" onClick=${() => set(e, 'skipped', 'Did not go')}>Did not</button>`))}</ul>`}
     ${hidden.length > 0 && html`<p class="mute"><b>${hidden.length} hidden.</b></p>
       <ul class="kalist">${hidden.map(e => row(e, html`<button class="btn small" onClick=${() => S.change(`Shown again: “${e.title}”`, () => S.patch(e.id, { hidden: undefined }))}>Show again</button>`))}</ul>`}
+    ${asks.length > 0 && html`<details class="ka-more"><summary>${asks.length} things that were not recorded</summary>
+      <ul class="ka-asks">${asks.map((q, i) => html`<li key=${i}>${q}</li>`)}</ul></details>`}
+    ${chores.length > 0 && html`<details class="ka-more"><summary>${chores.length} practical steps of the plan</summary>
+      <p class="mute">Getting to a station, luggage, checking in: needed on the day, not told in the review.</p>
+      <ul class="kalist">${chores.map(e => row(e, ''))}</ul></details>`}
     ${skipped.length > 0 && html`<details class="ka-more"><summary>${skipped.length} we did not go to</summary>
       <ul class="kalist">${skipped.map(e => row(e, html`<button class="btn small ghost" onClick=${() => set(e, 'done', 'We went')}>We went</button>`))}</ul></details>`}
   </section>`

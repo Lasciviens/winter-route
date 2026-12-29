@@ -205,7 +205,7 @@ export function MoreView({ app }) {
 
     ${trip && html`<section class="block">
       <h3 class="sec">Whole trip</h3>
-      ${model.trip.summary && html`<p>${model.trip.summary}</p>`}
+      ${model.trip.summary && !app.over && html`<p>${model.trip.summary}</p>`}
       ${app.money && (() => { const priced = model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number'); if (!priced.length) return null; const sum = priced.reduce((n, e) => n + e.price, 0); return html`<p><b>${sum.toLocaleString('en-GB')} NOK</b> in prices entered on ${priced.length} items.${model.trip.priceNote ? ` ${model.trip.priceNote}` : ''}</p>` })()}
       ${!app.over && html`<${Progress} pct=${trip.pct} tone="ink" label="Whole trip elapsed" />`}
       ${!app.over && html`<p class="mute">${trip.phase === 'before' ? `Starts in ${fmtCountdown(trip.toStartMs)}: first departure ${fmtDate(dateOf(trip.startMs))} ${timeOf(trip.startMs)}.` : trip.phase === 'after' ? `Finished ${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}.` : `${Math.round(trip.pct * 100)}% of the time between the first departure and the final arrival has passed. ${fmtCountdown(trip.remainingMs)} until we are back (${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}).`}</p>`}
