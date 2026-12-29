@@ -973,3 +973,6 @@ input.timein.partial { border-color: var(--warn); }
 .ra-main b { color: var(--ink); font-weight: 740; }
 .ra-main small { font-size: 0.8rem; color: var(--mute); }
 .reviewpage { padding-bottom: 24px; }
+.rday-go { display: inline-flex; align-items: center; gap: 7px; padding: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
+.rday-go .ic { color: var(--fjord); }
+.openbtn { flex: none; }

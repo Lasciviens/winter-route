@@ -206,12 +206,12 @@ export function MoreView({ app }) {
       <h3 class="sec">Whole trip</h3>
       ${model.trip.summary && html`<p>${model.trip.summary}</p>`}
       ${app.money && (() => { const priced = model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number'); if (!priced.length) return null; const sum = priced.reduce((n, e) => n + e.price, 0); return html`<p><b>${sum.toLocaleString('en-GB')} NOK</b> in prices entered on ${priced.length} items.${model.trip.priceNote ? ` ${model.trip.priceNote}` : ''}</p>` })()}
-      <${Progress} pct=${trip.pct} tone="ink" label="Whole trip elapsed" />
-      <p class="mute">${trip.phase === 'before' ? `Starts in ${fmtCountdown(trip.toStartMs)}: first departure ${fmtDate(dateOf(trip.startMs))} ${timeOf(trip.startMs)}.` : trip.phase === 'after' ? `Finished ${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}.` : `${Math.round(trip.pct * 100)}% of the time between the first departure and the final arrival has passed. ${fmtCountdown(trip.remainingMs)} until we are back (${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}).`}</p>
-      <div class="btnrow wrap">
+      ${!app.over && html`<${Progress} pct=${trip.pct} tone="ink" label="Whole trip elapsed" />`}
+      ${!app.over && html`<p class="mute">${trip.phase === 'before' ? `Starts in ${fmtCountdown(trip.toStartMs)}: first departure ${fmtDate(dateOf(trip.startMs))} ${timeOf(trip.startMs)}.` : trip.phase === 'after' ? `Finished ${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}.` : `${Math.round(trip.pct * 100)}% of the time between the first departure and the final arrival has passed. ${fmtCountdown(trip.remainingMs)} until we are back (${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}).`}</p>`}
+      ${!app.over && html`<div class="btnrow wrap">
         <button class="btn" onClick=${() => app.open({ type: 'prep' })}><${Icon} name="list" size=${17} />Preparation · ${prepDone} of ${prep.length}</button>
         <button class="btn ghost" onClick=${() => app.open({ type: 'shortlist' })}><${Icon} name="attraction" size=${17} />Shortlist</button>
-      </div>
+      </div>`}
     </section>`}
 
     <${Safe}><${ExtrasBlock} app=${app} /><//>
@@ -225,11 +225,11 @@ export function MoreView({ app }) {
     </section>
 
     <section class="block">
-      <h3 class="sec">For the road</h3>
+      <h3 class="sec">${app.over ? 'Keeping it' : 'For the road'}</h3>
       <div class="tools">
-        <button onClick=${() => app.open({ type: 'review' })}><${Icon} name="attraction" size=${20} /><span><b>${st.trip && st.trip.phase === 'after' ? 'Trip review' : 'The trip so far'}</b><small>What we did, day by day, with our ratings</small></span><${Icon} name="right" size=${16} /></button>
-        <button onClick=${() => app.open({ type: 'offline' })}><${Icon} name="download" size=${20} /><span><b>Ready for no signal</b><small>Save the map along the route, a backup file</small></span><${Icon} name="right" size=${16} /></button>
-        <button onClick=${() => app.open({ type: 'safety' })}><${Icon} name="phone" size=${20} /><span><b>If something goes wrong</b><small>Emergency numbers and our key information</small></span><${Icon} name="right" size=${16} /></button>
+        ${!app.over && html`<button onClick=${() => app.open({ type: 'review' })}><${Icon} name="attraction" size=${20} /><span><b>${st.trip && st.trip.phase === 'after' ? 'Trip review' : 'The trip so far'}</b><small>What we did, day by day, with our ratings</small></span><${Icon} name="right" size=${16} /></button>`}
+        <button onClick=${() => app.open({ type: 'offline' })}><${Icon} name="download" size=${20} /><span><b>${app.over ? 'A copy to keep' : 'Ready for no signal'}</b><small>${app.over ? 'A backup file of everything, and the saved maps' : 'Save the map along the route, a backup file'}</small></span><${Icon} name="right" size=${16} /></button>
+        ${!app.over && html`<button onClick=${() => app.open({ type: 'safety' })}><${Icon} name="phone" size=${20} /><span><b>If something goes wrong</b><small>Emergency numbers and our key information</small></span><${Icon} name="right" size=${16} /></button>`}
         <button onClick=${() => app.open({ type: 'activity' })}><${Icon} name="people" size=${20} /><span><b>From the other phone</b><small>${S.store.unseen > 0 ? `${S.store.unseen} new change${S.store.unseen > 1 ? 's' : ''}` : 'Recent changes, and a note to send'}</small></span>${S.store.unseen > 0 ? html`<i class="newdot"></i>` : ''}<${Icon} name="right" size=${16} /></button>
       </div>
     </section>
@@ -256,25 +256,25 @@ export function MoreView({ app }) {
 
     <section class="block">
       <h3 class="sec">Appearance</h3>
-      <${Chips} options=${[{ id: 'auto', label: 'Follow the phone' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} value=${app.theme} onChange=${app.setTheme} />
-      ${app.wakeLock && html`<label class="check"><input type="checkbox" checked=${app.awake} onChange=${e => app.setAwake(e.target.checked)} /> Keep the screen on while a departure, a transfer or an all-aboard time is counting down</label>`}
+      <${Chips} options=${[{ id: 'auto', label: 'Same as the phone' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} value=${app.theme} onChange=${app.setTheme} />
+      ${app.wakeLock && !app.over && html`<label class="check"><input type="checkbox" checked=${app.awake} onChange=${e => app.setAwake(e.target.checked)} /> Keep the screen on while a departure, a transfer or an all-aboard time is counting down</label>`}
     </section>
 
     <section class="block">
       <h3 class="sec">Map</h3>
       <${Chips} options=${BASE_OPTIONS} value=${app.base} onChange=${app.setBase} />
       <p class="mute">Map is a colour street map (OpenFreeMap, OpenStreetMap data). Terrain and Quiet come from Kartverket. Areas you have looked at stay on this phone and open without a signal; an area you never opened online shows as a plain background, with routes, stops and the plan still there.</p>
-      <p class="note"><${Icon} name="info" size=${16} />This planner never asks for your location and has no GPS. The marker is where the timetable says we should be.</p>
+      ${!app.over && html`<p class="note"><${Icon} name="info" size=${16} />This planner never asks for your location and has no GPS. The marker is where the timetable says we should be.</p>`}
     </section>
 
-    <section class="block">
+    ${!app.over && html`<section class="block">
       <h3 class="sec">Margins</h3>
       <div class="grid2">
         <${Field} label="At a boarding point before departure (min)"><input type="number" inputmode="numeric" min="0" max="120" value=${model.cfg.bufferMin} onInput=${e => setCfg('bufferMin', e.target.value)} /><//>
         <${Field} label="Spare before all aboard (min)"><input type="number" inputmode="numeric" min="0" max="120" value=${model.cfg.shoreBufferMin} onInput=${e => setCfg('shoreBufferMin', e.target.value)} /><//>
       </div>
       <p class="mute">Used where a journey or port call has no margin of its own.</p>
-    </section>
+    </section>`}
 
     <section class="block">
       <h3 class="sec">Route lines and where they come from</h3>
