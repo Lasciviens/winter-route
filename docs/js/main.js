@@ -16,7 +16,7 @@ import { pathBetween, roadBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_M
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r20'
+export const RELEASE = 'r21'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'

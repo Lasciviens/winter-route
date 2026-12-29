@@ -53,7 +53,7 @@ export function About({ e, bare = false }) {
   return html`<div class="about-box">
     ${a.kind && !bare && html`<p class="about-kind">${a.kind}</p>`}
     ${a.text && html`<p>${a.text}</p>`}
-    ${a.hist && html`<p class="about-hist"><b>A little history.</b> ${a.hist}</p>`}
+    ${a.hist && html`<h4 class="about-h">History</h4><p>${a.hist}</p>`}
   </div>`
 }
 
