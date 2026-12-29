@@ -1113,3 +1113,4 @@ button.c-sel { font: inherit; font-size: 0.8rem; font-weight: 650; cursor: point
 .detail .about-box { padding: 12px 14px; border-radius: 14px; background: var(--paper-2); }
 /* after the trip every pin is a place we were at: no tick needed on each */
 .review .wr-place.done::after { display: none; }
+.about-h { margin: 6px 0 0; font-size: 0.74rem; font-weight: 740; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); }
