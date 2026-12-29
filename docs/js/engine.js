@@ -571,7 +571,7 @@ export function timelineItems(plan) {
 const fAt = (model, j, T) => journeyAt(model, j, T + (j.delayMs || 0)).f
 
 /** Line sections and points for the map: the whole loop, and the selected day split by the clock. */
-export function mapData(model, date, T) {
+export function mapData(model, date, T, now = T) {
   const d0 = toMs(date), d1 = toMs(addDays(date, 1))
   const all = [], day = [], stops = [], gapsOut = []
   for (const j of model.journeys) {
@@ -665,7 +665,89 @@ export function mapData(model, date, T) {
     h.sub = h.today ? todays.slice(0, 3).join(' · ') : (first === lastD ? first : h.firstKind === 'dep' && h.lastKind === 'arr' ? `${first} · ${lastD}` : `${first}–${lastD}`)
     h.here = !!(positionHint(model, T) && haversine([h.lon, h.lat], positionHint(model, T)) < 3000)
   }
+  // What each town was to us: nights, hours, places. A town we only reached by our own plan
+  // (no station or quay of a journey) gets a marker of its own.
+  const hint = positionHint(model, T)
+  for (const a of areasOf(model, now)) {
+    let h = hubs.filter(x => haversine([x.lon, x.lat], [a.lon, a.lat]) < 6000 || a.bounds && x.lon >= a.bounds[0][0] - 0.02 && x.lon <= a.bounds[1][0] + 0.02 && x.lat >= a.bounds[0][1] - 0.01 && x.lat <= a.bounds[1][1] + 0.01).sort((x, y) => (x.minor - y.minor) || haversine([x.lon, x.lat], [a.lon, a.lat]) - haversine([y.lon, y.lat], [a.lon, a.lat]))[0]
+    if (!h) {
+      if (!a.been && !a.nights && !a.mins) continue
+      const f = a.first ? `${a.first.slice(8, 10)}.${a.first.slice(5, 7)}` : '', l = a.last ? `${a.last.slice(8, 10)}.${a.last.slice(5, 7)}` : ''
+      h = { name: a.name, lon: a.lon, lat: a.lat, times: [], minor: false, today: a.first <= date && date <= a.last, sub: f === l ? f : `${f}–${l}`, here: !!(hint && haversine([a.lon, a.lat], hint) < 3000), own: true }
+      hubs.push(h)
+    }
+    if (h.area) continue
+    h.area = a; h.bounds = a.bounds; h.minor = false
+    h.kind = a.nights ? 'bed' : a.been && !a.home && (a.mins >= 45 || a.count > 0) ? 'been' : ''
+    h.ahead = !a.been // a bed we have not slept in yet is drawn hollow
+    if (a.spent && !h.today) h.sub = `${a.spent} · ${h.sub}`
+  }
   return { all, day, stops, places, gaps: gapsOut, hubs, legs }
+}
+/**
+ * Where we spent time, town by town: nights slept, hours between arriving and
+ * leaving, hours ashore from a ship, and what we saw there. `been` turns true
+ * once the real clock has passed the first of it. Used for the markers on the
+ * map when it is zoomed out, and for the review.
+ */
+export function areasOf(model, now = Infinity) {
+  const R = 6000, out = []
+  const clean = n => String(n || '').replace(/\s+(S|stasjon|kai|quay)$/i, '')
+  const at = (ll, name, rank) => {
+    let a = out.find(x => x.pts.some(p => haversine(p, ll) < R))
+    if (!a) { a = { name: '', rank: 0, pts: [], nights: 0, mins: 0, count: 0, first: null, last: null, been: false, home: false, base: null }; out.push(a) }
+    a.pts.push(ll)
+    if (name && (rank > a.rank || (rank === a.rank && rank > 1 && clean(name).length < a.name.length))) { a.name = clean(name); a.rank = rank }
+    return a
+  }
+  const span = (a, d0, d1) => { if (!d0) return; if (!a.first || d0 < a.first) a.first = d0; const e = d1 || d0; if (!a.last || e > a.last) a.last = e }
+  const js = [...model.journeys].sort((x, y) => x.s - y.s)
+  js.forEach((j, i) => {
+    const a0 = lonLat(j.stops[0]), a1 = lonLat(j.stops[j.stops.length - 1])
+    if (a0) { const a = at(a0, j.from?.name || j.stops[0].name, 3); if (i === 0) { a.home = true; a.base = a.base || a0 } span(a, dateOf(j.s)); if (j.s <= now) a.been = true }
+    if (a1) {
+      const a = at(a1, j.to?.name || j.stops[j.stops.length - 1].name, 3)
+      a.base = a.base || a1
+      span(a, dateOf(j.e))
+      if (j.e <= now) a.been = true
+      const next = js[i + 1], n0 = next ? lonLat(next.stops[0]) : null
+      // the time between getting off here and leaving again from here
+      if (next && n0 && haversine(n0, a1) < R && next.s > j.e) a.mins += Math.round((next.s - j.e) / 60000)
+      if (i === js.length - 1) a.home = a.home || false
+    }
+    for (const st of j.stops.slice(1, -1)) {
+      const ll = lonLat(st)
+      if (!st.shore || !ll) continue
+      const a = at(ll, st.name, 3)
+      a.base = a.base || ll
+      a.mins += Math.max(0, Math.round((st.depMs - st.arrMs) / 60000)); span(a, dateOf(st.arrMs), dateOf(st.depMs))
+      if (st.arrMs <= now) a.been = true
+    }
+  })
+  for (const e of model.entries) {
+    const ll = lonLat(e.place)
+    if (!ll || e.status === 'cancelled' || e.status === 'skipped') continue
+    if (e.type === 'stay' && e.from && e.to) {
+      const a = at(ll, e.place.name || e.title, 1)
+      a.nights += Math.max(0, Math.round((toMs(e.to) - toMs(e.from)) / 86400000)); a.base = ll; a.stay = e.id
+      span(a, e.from, e.to)
+      if (toMs(e.from) <= now) a.been = true
+    } else if (e.type === 'visit' && e.date && !e.onboard && !e.onboardOf) {
+      const lone = !out.some(x => x.pts.some(p => haversine(p, ll) < R))
+      const a = at(ll, e.place.name || e.title, 1)
+      if (lone && e.s !== null && e.s !== undefined) a.mins += e.dur || Math.round((e.e - e.s) / 60000) || 0
+      a.base = a.base || ll
+      span(a, e.date)
+      const did = e.did === true || e.status === 'done' || (e.e ?? toMs(addDays(e.date, 1))) <= now
+      if (did) { a.count++; a.been = true }
+    }
+  }
+  return out.filter(a => a.name).sort((x, y) => String(x.first || '').localeCompare(String(y.first || ''))).map(a => {
+    const b = boundsOf(a.pts)
+    return { name: a.name, lon: a.base[0], lat: a.base[1], bounds: b, nights: a.nights, mins: a.mins, count: a.count, first: a.first, last: a.last, been: a.been, home: a.home && !a.nights && a.mins < 30, stay: a.stay || null,
+      // "3 nights", "10 h", or nothing for a short change of transport
+      spent: a.nights ? `${a.nights} night${a.nights === 1 ? '' : 's'}` : a.mins >= 45 ? (a.mins >= 120 ? `${Math.round(a.mins / 60)} h` : `${a.mins} min`) : '' }
+  })
 }
 /** A cheap "which city are we in" for highlighting a hub: the last planned place with coordinates. */
 function positionHint(model, T) {

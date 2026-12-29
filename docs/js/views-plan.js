@@ -205,7 +205,7 @@ export function MoreView({ app }) {
     ${trip && html`<section class="block">
       <h3 class="sec">Whole trip</h3>
       ${model.trip.summary && html`<p>${model.trip.summary}</p>`}
-      ${(() => { const priced = model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number'); if (!priced.length) return null; const sum = priced.reduce((n, e) => n + e.price, 0); return html`<p><b>${sum.toLocaleString('en-GB')} NOK</b> in prices entered on ${priced.length} items.${model.trip.priceNote ? ` ${model.trip.priceNote}` : ''}</p>` })()}
+      ${app.money && (() => { const priced = model.entries.filter(e => e.status !== 'cancelled' && typeof e.price === 'number'); if (!priced.length) return null; const sum = priced.reduce((n, e) => n + e.price, 0); return html`<p><b>${sum.toLocaleString('en-GB')} NOK</b> in prices entered on ${priced.length} items.${model.trip.priceNote ? ` ${model.trip.priceNote}` : ''}</p>` })()}
       <${Progress} pct=${trip.pct} tone="ink" label="Whole trip elapsed" />
       <p class="mute">${trip.phase === 'before' ? `Starts in ${fmtCountdown(trip.toStartMs)}: first departure ${fmtDate(dateOf(trip.startMs))} ${timeOf(trip.startMs)}.` : trip.phase === 'after' ? `Finished ${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}.` : `${Math.round(trip.pct * 100)}% of the time between the first departure and the final arrival has passed. ${fmtCountdown(trip.remainingMs)} until we are back (${fmtDate(dateOf(trip.endMs))} ${timeOf(trip.endMs)}).`}</p>
       <div class="btnrow wrap">
@@ -215,6 +215,14 @@ export function MoreView({ app }) {
     </section>`}
 
     <${Safe}><${ExtrasBlock} app=${app} /><//>
+
+    <section class="block">
+      <h3 class="sec">Expenses</h3>
+      <label class="check"><input type="checkbox" checked=${app.money} onChange=${e => app.setMoney(e.target.checked)} /> Show expenses and prices on this phone</label>
+      ${app.money
+        ? html`<div class="btnrow wrap"><button class="btn" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${17} />Expenses · ${S.all('expense').length}</button></div>`
+        : html`<p class="mute">Hidden: no amounts are shown anywhere in the app. Nothing is removed, and the other phone decides for itself.</p>`}
+    </section>
 
     <section class="block">
       <h3 class="sec">For the road</h3>

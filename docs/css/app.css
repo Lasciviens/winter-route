@@ -130,7 +130,7 @@ input.timein.partial { border-color: var(--warn); }
 .shell.sheet-full { --ph: calc(100dvh - var(--tab) - 72px - env(safe-area-inset-top, 0px)); }
 .stage { position: absolute; inset: 0 0 var(--tab) 0; background: oklch(91% 0.012 235); isolation: isolate; }
 .narrow.tab-plan .stage, .narrow.tab-bag .stage, .narrow.tab-more .stage { visibility: hidden; }
-.map { position: absolute; inset: 0; }
+.map { position: absolute; inset: 0; z-index: 0; } /* its own layer: a marker can never lie over the bars and buttons */
 .panel { position: absolute; left: 0; right: 0; bottom: var(--tab); height: var(--ph); background: var(--paper); border-radius: 20px 20px 0 0; box-shadow: 0 -2px 20px oklch(26% 0.04 250 / 0.16); display: flex; flex-direction: column; transition: height 0.32s var(--ease); z-index: 5; }
 .narrow.tab-plan .panel, .narrow.tab-bag .panel, .narrow.tab-more .panel { height: auto; top: 0; border-radius: 0; box-shadow: none; padding-top: env(safe-area-inset-top, 0px); }
 .panel-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 24px; }
@@ -939,3 +939,37 @@ input.timein.partial { border-color: var(--warn); }
 .narrow .dayhead { padding: 12px 16px 6px; }
 .narrow .dayhead h2 { font-size: 1.22rem; }
 .narrow .now-actions .btn { min-height: 38px; font-size: 0.9rem; }
+
+/* ── zoomed out: a town is one marker; its places appear once the town is in view ── */
+.map:not(.z-area) .wr-place:not(.sel), .map:not(.z-area) .wr-plabel:not(.tstop) { display: none; }
+.wr-hub .pin.bed, .wr-hub .pin.been { width: 24px; height: 24px; border: 0; display: grid; place-items: center; color: #fff; background: oklch(26% 0.04 250); box-shadow: 0 0 0 2.5px #fff, 0 1px 6px oklch(26% 0.04 250 / 0.5); }
+.wr-hub .pin.been { background: oklch(50% 0.11 160); }
+.wr-hub .pin.bed.ahead { background: #fff; color: oklch(26% 0.04 250); box-shadow: 0 0 0 2px oklch(26% 0.04 250), 0 1px 6px oklch(26% 0.04 250 / 0.4); }
+.wr-hub.k-bed i, .z-far .wr-hub.k-bed:not(.today):not(.here) i { display: block; }
+.wr-hub.here .pin.bed, .wr-hub.here .pin.been { display: none; }
+[data-theme='dark'] .wr-hub .pin.bed { background: oklch(26% 0.04 250); }
+/* looking back: every day's places are full pins once zoomed in */
+.review.z-area .wr-place.other { display: grid; width: 34px; height: 34px; opacity: 1; border-width: 2.5px; }
+.review.z-area .wr-place.other svg { width: 16px; height: 16px; }
+.review .wr-plabel.other { opacity: 1; font-weight: inherit; }
+
+/* ── expenses matched with places ── */
+.costlist li { align-items: flex-start; padding: 8px 0; }
+.costlist .c-amt { padding-top: 2px; }
+.c-where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.c-sel { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 30px; padding: 0 4px 0 8px; border-radius: 9px; background: var(--paper-2); color: var(--mute); font-size: 0.8rem; }
+.c-sel.set { background: var(--ok-wash); color: var(--ok); }
+.c-sel select { appearance: none; -webkit-appearance: none; max-width: 190px; min-height: 30px; padding: 0 6px 0 0; border: 0; background: none; font: inherit; font-weight: 650; color: inherit; text-overflow: ellipsis; }
+.c-hint { min-height: 30px; padding: 0 9px; border-radius: 9px; font-size: 0.8rem; font-weight: 700; color: var(--fjord); background: var(--fjord-wash); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cday .sec { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.c-open { text-align: left; background: none; padding: 0; color: inherit; }
+.costform select { width: 100%; }
+.spent-here li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.rareas { display: grid; gap: 6px; }
+.rareas button { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px 6px 8px; border-radius: 13px; background: var(--paper-2); color: var(--ink-2); text-align: left; }
+.ra-ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--ok); }
+.ra-ic.bed { background: oklch(26% 0.04 250); box-shadow: 0 0 0 1.5px var(--line); }
+.ra-main { flex: 1; min-width: 0; display: grid; }
+.ra-main b { color: var(--ink); font-weight: 740; }
+.ra-main small { font-size: 0.8rem; color: var(--mute); }
+.reviewpage { padding-bottom: 24px; }
