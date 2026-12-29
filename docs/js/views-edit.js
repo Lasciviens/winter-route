@@ -355,21 +355,21 @@ export function EntryDetail({ app, id, onClose }) {
         <p class="kicker">${catLabel(e)}${e.line && e.type === 'transport' && e.line !== catLabel(e) ? ` · ${e.line}` : ''}${e.operator ? ` · ${e.operator}` : ''}</p>
         ${e.type === 'transport' && e.s !== null && html`<p class="detail-times"><b>${timeOf(e.s)}</b> ${e.from?.name}${e.from?.detail ? html` <small>${e.from.detail}</small>` : ''}<br /><b>${timeOf(e.e)}</b> ${e.to?.name}${e.to?.detail ? html` <small>${e.to.detail}</small>` : ''}${dateOf(e.e) !== dateOf(e.s) ? html` <small>${fmtDate(dateOf(e.e))}</small>` : ''}</p>
           <p class="mute">${weekday(e.date)} ${fmtDate(e.date)} · ${fmtDur(e.dur)}${e.group ? ` · ${e.group}, leg ${e.leg}` : ''}</p>`}
-        ${e.type === 'visit' && html`<p class="detail-times">${e.s !== null ? html`<b>${timeOf(e.s)}–${timeOf(e.e)}</b> · ${fmtDur(e.dur)}` : e.date ? 'Any time that day' : 'No date yet'}</p>
+        ${e.type === 'visit' && html`<p class="detail-times">${e.s !== null ? html`<b>${timeOf(e.s)}–${timeOf(e.e)}</b> · ${fmtDur(e.dur)}` : e.date ? (app.over ? '' : 'Any time that day') : 'No date yet'}</p>
           <p class="mute">${e.date ? `${weekday(e.date)} ${fmtDate(e.date)}` : e.area ? `Idea for ${e.area}` : 'Shortlist'}${e.onboardOf ? ` · on board ${e.onboardOf.title}` : ''}</p>`}
         ${e.type === 'stay' && html`<p class="detail-times">${fmtDate(e.from)} → ${fmtDate(e.to)}</p>`}
         ${e.type === 'task' && html`<p class="mute">${e.date ? `${weekday(e.date)} ${fmtDate(e.date)}` : ''}${e.start ? ` · ${e.start}` : ''}</p>`}
-        <div class="row-tags">${badge && html`<span class=${`badge ${badge.cls}`}>${badge.text}</span>`}${e.type === 'visit' && html`<${Rank} n=${rankOf(e)} />`}${S.isPending(id) && html`<span class="badge wait">not sent yet</span>`}</div>
+        <div class="row-tags">${badge && html`<span class=${`badge ${badge.cls}`}>${badge.text}</span>`}${e.type === 'visit' && !app.over && html`<${Rank} n=${rankOf(e)} />`}${S.isPending(id) && html`<span class="badge wait">not sent yet</span>`}</div>
       </div>
     </div>
 
-    ${issues.length > 0 && html`<ul class="issues block">${issues.map((i, k) => html`<li key=${k} class=${i.level}><${Icon} name="alert" size=${16} />${i.msg}</li>`)}</ul>`}
+    ${!app.over && issues.length > 0 && html`<ul class="issues block">${issues.map((i, k) => html`<li key=${k} class=${i.level}><${Icon} name="alert" size=${16} />${i.msg}</li>`)}</ul>`}
 
     ${e.type === 'transport' && e.board && html`<section class="detail-sec">
       <h3>Boarding</h3>
       <p><b>${e.board.place?.name}</b>${e.board.walkMin ? ` · ${fmtDur(e.board.walkMin)} walk from the previous arrival` : ''} · be there ${fmtDur(e.board.bufferMin ?? model.cfg.bufferMin)} before${e.board.target ? ` · safer target ${e.board.target}` : ''}</p>
       ${e.board.text && html`<p>${e.board.text}</p>`}
-      ${hasCoords(e.board.place) && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place: e.board.place })}><${Icon} name="directions" size=${16} />Directions to boarding</button>`}
+      ${hasCoords(e.board.place) && !app.over && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place: e.board.place })}><${Icon} name="directions" size=${16} />Directions to boarding</button>`}
     </section>`}
     ${e.arrive && html`<section class="detail-sec"><h3>On arrival</h3><p>${e.arrive}</p></section>`}
     ${(D.platform || D.stop || D.seat || D.checkin || D.checkout || D.boarding || D.booking || D.cabin || e.resTime || (app.money && e.price !== undefined) || e.headsign) && html`<dl class="facts">
@@ -388,8 +388,8 @@ export function EntryDetail({ app, id, onClose }) {
     ${place && (place.name || place.address) && html`<section class="detail-sec">
       <h3>Place</h3>
       <p><b>${place.name}</b>${place.address ? html`<br />${place.address}` : ''}${!hasCoords(place) ? html`<br /><span class="mute">No pin on the map yet.</span>` : ''}</p>
-      ${e.hours && html`<p><span class="mute">Opening hours as noted:</span> ${e.hours}</p>`}
-      ${hasCoords(place) && html`<div class="btnrow"><button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>
+      ${e.hours && !app.over && html`<p><span class="mute">Opening hours as noted:</span> ${e.hours}</p>`}
+      ${hasCoords(place) && html`<div class="btnrow">${!app.over && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>`}
         <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap({ ...place, name: e.title || place.name }, placeFor(e)?.track) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
     </section>`}
     ${app.money && e.type !== 'task' && (() => { const mine = S.all('expense').filter(x => x.data.ref === e.id); const total = mine.reduce((n, x) => n + (+x.data.amount || 0), 0); return html`<section class="detail-sec">
@@ -412,7 +412,8 @@ export function EntryDetail({ app, id, onClose }) {
         <span class="t">${i === 0 ? timeOf(e.s) : timeOf(s.arrMs)}${i > 0 && i < e.stops.length - 1 && s.depMs > s.arrMs ? `–${timeOf(s.depMs)}` : ''}</span>
         <span>${s.name}${s.quay ? html` <i>${s.quay}</i>` : ''}${s.plat ? html` <i>track ${s.plat}</i>` : ''}${s.timing ? html` <i>passing</i>` : ''}${s.shore ? html` <i>shore time</i>` : ''}${dateOf(s.arrMs) !== dateOf(e.s) && i > 0 ? html` <i>${fmtDate(dateOf(s.arrMs)).slice(0, 5)}</i>` : ''}</span></li>`)}</ol>`}
     </section>`}
-    ${e.type === 'transport' && e.s !== null && html`<${Safe}><${Live} app=${app} e=${e} /><//><${Safe}><${SeaState} app=${app} j=${e} /><//><${Safe}><${Scenery} app=${app} e=${e} /><//>`}
+    ${e.type === 'transport' && e.s !== null && !app.over && html`<${Safe}><${Live} app=${app} e=${e} /><//><${Safe}><${SeaState} app=${app} j=${e} /><//>`}
+    ${e.type === 'transport' && e.s !== null && html`<${Safe}><${Scenery} app=${app} e=${e} /><//>`}
     ${e.type === 'transport' && html`<section class="detail-sec source">
       <h3>Route on the map</h3>
       ${route ? html`<p><span class=${`q ${route.quality}`}>${quality(route)}</span> ${route.km} km. ${route.src}.</p>${route.note && html`<p>${route.note}</p>`}`
@@ -420,7 +421,7 @@ export function EntryDetail({ app, id, onClose }) {
       ${walkRoute && html`<p class="mute">Walk to boarding: ${walkRoute.name}, ${Math.round(walkRoute.km * 1000)} m. ${walkRoute.src}.</p>`}
     </section>`}
 
-    ${e.type === 'transport' && e.s !== null && html`<section class="detail-sec">
+    ${e.type === 'transport' && e.s !== null && !app.over && html`<section class="detail-sec">
       <h3>Running late?</h3>
       <div class="stepper"><button class="btn small ghost" onClick=${() => setDelay((e.delay || 0) - 5)} disabled=${!(e.delay > 0)} aria-label="5 minutes less">−5</button>
         <span><b>${e.delay > 0 ? `+${e.delay} min` : 'On time'}</b>${e.delay > 0 ? ` · estimated arrival ${timeOf(e.eEst)}` : ''}</span>
@@ -428,12 +429,18 @@ export function EntryDetail({ app, id, onClose }) {
       <p class="field-hint">A delay changes the estimates and warns about a threatened connection. It never changes another booking.</p>
     </section>`}
 
-    ${(prevE || nextE) && html`<div class="navrow">
+    ${!app.over && (prevE || nextE) && html`<div class="navrow">
       <button class="btn ghost" disabled=${!prevE} onClick=${() => prevE && app.openEntry(prevE.id)} aria-label=${prevE ? `Previous: ${prevE.title}` : 'No earlier step'}><${Icon} name="left" size=${17} />Previous</button>
       <button class="btn" disabled=${!nextE} onClick=${() => nextE && app.openEntry(nextE.id)} aria-label=${nextE ? `Next: ${nextE.title}` : 'No later step'}>Next<${Icon} name="right" size=${17} /></button>
     </div>
     ${nextE && html`<p class="field-hint">Next: ${nextE.title}, ${fmtDate(nextE.date).slice(0, 5)} ${timeOf(nextE.s)}</p>`}`}
     <section class="detail-actions">
+      ${app.over ? html`
+      ${e.type === 'visit' && html`<div class="statusrow" role="group" aria-label="Did we go">
+        <button class=${`chip ${e.status !== 'skipped' && e.status !== 'cancelled' ? 'on' : ''}`} onClick=${() => S.change(`We went: “${e.title}”`, () => S.patch(id, { status: 'done' }))}><${Icon} name="check" size=${16} />We went</button>
+        <button class=${`chip ${e.status === 'skipped' ? 'on' : ''}`} onClick=${() => S.change(`Did not go: “${e.title}”`, () => S.patch(id, { status: 'skipped' }))}>Did not go</button>
+      </div>`}
+      <div class="btnrow wrap"><button class="btn ghost" onClick=${() => app.open({ type: 'edit', id })}><${Icon} name="edit" size=${17} />Correct the details</button></div>` : html`
       ${e.type !== 'stay' && html`<div class="statusrow" role="group" aria-label="Status">
         <button class=${`chip ${e.status === 'done' || e.did ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'done' ? 'planned' : 'done')}><${Icon} name="check" size=${16} />Done</button>
         ${e.type !== 'task' && html`<button class=${`chip ${e.status === 'skipped' ? 'on' : ''}`} onClick=${() => setStatus(e.status === 'skipped' ? 'planned' : 'skipped')}>Skipped</button>
@@ -446,6 +453,7 @@ export function EntryDetail({ app, id, onClose }) {
         ${e.type !== 'stay' && html`<button class="btn ghost" onClick=${() => { const nid = S.newId('e'); const d = { ...S.get(id).data, status: 'planned', sort: (e.sort ?? 0) + 1 }; if (e.type === 'visit') { delete d.start } S.change(`Duplicated “${e.title}”`, () => S.put(nid, 'entry', d)); if (e.type === 'transport') app.open({ type: 'edit', id: nid }); else onClose() }}><${Icon} name="duplicate" size=${17} />Duplicate</button>`}
         <${ConfirmButton} label="Delete" confirm="Tap again to delete" icon="trash" onConfirm=${() => { S.change(`Deleted “${e.title}”`, () => S.remove(id)); onClose() }} />
       </div>
+`}
     </section>
   </div>`
 }

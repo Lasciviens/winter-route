@@ -646,10 +646,10 @@ export function ExtrasBlock({ app }) {
   return html`<section class="block">
     <h3 class="sec">Handy</h3>
     <div class="tiles">
-      <button class="tile" onClick=${() => app.open({ type: 'wallet' })}><${Icon} name="wallet" size=${22} /><b>Bookings and search</b><small>References, seats, cabins, tickets</small></button>
+      <button class="tile" onClick=${() => app.open({ type: 'wallet' })}><${Icon} name="wallet" size=${22} /><b>${app.over ? 'Bookings' : 'Bookings and search'}</b><small>References, seats, cabins, tickets</small></button>
       ${app.money && html`<button class="tile" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${22} /><b>Expenses</b><small>${n ? `${n} written down · by day and by place` : 'What we spent, and where'}</small></button>`}
-      <button class="tile" onClick=${() => shareStatus(app)}><${Icon} name="share" size=${22} /><b>Send where we are</b><small>A short message from the timetable</small></button>
-      <button class="tile" onClick=${() => exportCalendar(app.model)}><${Icon} name="calendar" size=${22} /><b>Add to calendar</b><small>Departures with a reminder</small></button>
+      ${!app.over && html`<button class="tile" onClick=${() => shareStatus(app)}><${Icon} name="share" size=${22} /><b>Send where we are</b><small>A short message from the timetable</small></button>
+      <button class="tile" onClick=${() => exportCalendar(app.model)}><${Icon} name="calendar" size=${22} /><b>Add to calendar</b><small>Departures with a reminder</small></button>`}
     </div>
   </section>`
 }

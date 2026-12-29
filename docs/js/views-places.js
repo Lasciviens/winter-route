@@ -166,6 +166,8 @@ export function AboutPlace({ app, e }) {
   const p = placeFor(e)
   if (!p) return null
   const date = e.date || app.date
+  // looking back, only what the place is: no opening hours, tips or how long to allow
+  if (app.over) return html`<div class="about"><section class="detail-sec"><h3>What it is</h3><p>${p.what}</p></section></div>`
   return html`<div class="about">
     <div class="row-tags"><${Rank} n=${rankOf(e)} />${e.date && html`<${OpenChip} o=${openOn(p, e.date)} />`}</div>
     <${Facts} p=${p} date=${date} year=${date.slice(0, 4)} />
@@ -193,9 +195,10 @@ export function reviewData(model, tripDates, today, now) {
   const rated = went.filter(e => e.rating)
   return { days, went, skipped, pending: all.filter(e => !isDone(e) && e.status !== 'skipped'), km, rated, avg: rated.length ? rated.reduce((n, e) => n + e.rating, 0) / rated.length : null }
 }
-export function ReviewBody({ app }) {
+export function ReviewBody({ app, only = null }) {
   const { model, today } = app
-  const r = reviewData(model, app.tripDates, today, app.now)
+  const r0 = reviewData(model, app.tripDates, today, app.now)
+  const r = only ? { ...r0, days: r0.days.filter(x => x.d === only) } : r0 // one day as it was, or the whole trip
   const costs = app.money ? S.all('expense').map(x => x.data) : []
   const spent = costs.reduce((n, x) => n + (+x.amount || 0), 0)
   const paid = spentByEntry(costs, model.byId)
@@ -216,25 +219,27 @@ export function ReviewBody({ app }) {
     return L.join('\n')
   }
   const copy = async () => { const t = text(); try { if (navigator.share) { await navigator.share({ text: t }); return } } catch {} try { await navigator.clipboard.writeText(t); S.showToast('Review copied') } catch { S.showToast('Copying is not possible here') } }
-  if (!r.days.length) return html`<p class="empty">Nothing to look back on yet. Once a planned time has passed it appears here as done.</p>`
+  if (!r.days.length) return html`<p class="empty">${only ? 'Nothing was planned on this day.' : 'Nothing to look back on yet. Once a planned time has passed it appears here as done.'}</p>`
+  const daySpent = only ? costs.filter(x => x.date === only).reduce((n, x) => n + (+x.amount || 0), 0) : 0
   const best = [...r.rated].sort((a, b) => b.rating - a.rating).slice(0, 5)
   return html`<div class="stack review">
-    <div class="nums">
+    ${!only && html`<div class="nums">
       <div><b>${r.went.length}</b><span>place${r.went.length === 1 ? '' : 's'} visited</span></div>
       <div><b>${Math.round(r.km).toLocaleString('en-GB')} km</b><span>travelled by the timetable</span></div>
       ${r.avg !== null && html`<div><b>${r.avg.toFixed(1)} ★</b><span>average of ${r.rated.length} rated</span></div>`}
       ${spent > 0 && html`<div><b>${Math.round(spent).toLocaleString('en-GB')} NOK</b><span>spent on the way</span></div>`}
-    </div>
-    <p class="sec-hint">Everything in the plan counts as done once its time has passed. Tap <b>Did not go</b> for what we left out, and the stars for how it was.</p>
-    ${areas.length > 0 && html`<section class="detail-sec"><h3>Where we were</h3>
+    </div>`}
+    ${!only && html`<p class="sec-hint">${done ? '' : 'Everything in the plan counts as done once its time has passed. '}Tap <b>Did not go</b> for what we left out, and the stars for how it was.</p>`}
+    ${only && daySpent > 0 && html`<p class="mute">Spent this day: <b>${kr(daySpent)}</b></p>`}
+    ${!only && areas.length > 0 && html`<section class="detail-sec"><h3>Where we were</h3>
       <ul class="rareas">${areas.map(a => html`<li key=${a.name}><button onClick=${() => app.showArea(a)} aria-label=${`${a.name}: show on the map`}>
         <span class=${`ra-ic ${a.nights ? 'bed' : ''}`}><${Icon} name=${a.nights ? 'stay' : 'check'} size=${16} /></span>
         <span class="ra-main"><b>${a.name}</b><small>${[a.spent, a.count ? `${a.count} place${a.count === 1 ? '' : 's'}` : '', a.first ? (a.first === a.last ? dm(a.first) : `${dm(a.first)}–${dm(a.last)}`) : ''].filter(Boolean).join(' · ')}</small></span>
         <${Icon} name="map" size=${16} /></button></li>`)}</ul>
       <p class="field-hint">A bed marks where we slept. Tap a town to see it on the map; its places appear once the map is close.</p></section>`}
-    ${best.length >= 2 && html`<section class="detail-sec"><h3>Our favourites</h3><ol class="favs">${best.map(e => html`<li key=${e.id}><span>${'★'.repeat(e.rating)}</span> ${e.title} <span class="mute">${dm(e.date)}</span></li>`)}</ol></section>`}
+    ${!only && best.length >= 2 && html`<section class="detail-sec"><h3>Our favourites</h3><ol class="favs">${best.map(e => html`<li key=${e.id}><span>${'★'.repeat(e.rating)}</span> ${e.title} <span class="mute">${dm(e.date)}</span></li>`)}</ol></section>`}
     ${r.days.map(day => { const title = S.get(`day:${day.d}`)?.data.title; const dn = notes.filter(m => m.data.date === day.d); return html`<section key=${day.d} class="rday">
-      <h3 class="sec">${weekday(day.d, true)} ${fmtDate(day.d)}${title ? html` <span class="count">${title}</span>` : ''}</h3>
+      ${only ? null : html`<h3 class="sec">${app.over ? html`<button class="rday-go" onClick=${() => app.goDate(day.d)} aria-label=${`Show ${fmtDate(day.d)} on the map`}>${weekday(day.d, true)} ${fmtDate(day.d)}${title ? html` <span class="count">${title}</span>` : ''}<${Icon} name="map" size=${14} /></button>` : html`${weekday(day.d, true)} ${fmtDate(day.d)}${title ? html` <span class="count">${title}</span>` : ''}`}</h3>`}
       ${day.journeys.filter(isDone).map(j => html`<p key=${j.id} class="rj"><${Icon} name=${entryIcon(j)} size=${15} /><b>${timeOf(j.s)}–${timeOf(j.e)}</b> ${j.title}${model.routes.get(j.route)?.km ? html` <span class="mute">· ${Math.round(model.routes.get(j.route).km)} km</span>` : ''}</p>`)}
       <ul>${day.places.map(e => { const went = isDone(e), skip = e.status === 'skipped'; return html`<li key=${e.id} class=${`rplace ${went ? 'went' : skip ? 'skip' : 'wait'}`}>
         <span class="rp-ic"><${Icon} name=${went ? 'check' : entryIcon(e)} size=${16} /></span>
@@ -242,7 +247,7 @@ export function ReviewBody({ app }) {
           <button class="rp-title" onClick=${() => app.openEntry(e.id)}>${e.title}${e.s !== null ? html` <span class="mute">${timeOf(e.s)}</span>` : ''}</button>
           ${went && html`<${Stars} e=${e} />`}
           ${paid[e.id] && html`<span class="mute small">Spent here: ${kr(paid[e.id].sum)}</span>`}
-          ${!went && !skip && html`<span class="mute small">Later today. It counts as done when its time has passed.</span>`}
+          ${!went && !skip && !app.over && html`<span class="mute small">Later today. It counts as done when its time has passed.</span>`}
         </div>
         ${went ? html`<button class="btn small ghost" onClick=${() => S.change(`Did not go: “${e.title}”`, () => S.patch(e.id, { status: 'skipped' }))}>Did not go</button>`
           : skip ? html`<button class="btn small ghost" onClick=${() => S.change(`We went: “${e.title}”`, () => S.patch(e.id, { status: 'done' }))}>We went</button>`
@@ -250,6 +255,6 @@ export function ReviewBody({ app }) {
       </li>` })}</ul>
       ${dn.length > 0 && html`<ul class="rnotes">${dn.map(m => html`<li key=${m.id}>“${m.data.text}”${S.memberName(m.data.by, '') ? html` <span class="mute">${S.memberName(m.data.by, '')}</span>` : ''}</li>`)}</ul>`}
     </section>` })}
-    <div class="btnrow wrap"><button class="btn ghost" onClick=${copy}><${Icon} name="share" size=${17} />${done ? 'Share the review' : 'Share it so far'}</button></div>
+    ${!only && html`<div class="btnrow wrap"><button class="btn ghost" onClick=${copy}><${Icon} name="share" size=${17} />${done ? 'Share the review' : 'Share it so far'}</button></div>`}
   </div>`
 }
