@@ -8,7 +8,7 @@ import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountd
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
 import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces, tracksFor, extraFor, EXTRAS } from './places.js'
-import { mergeExpenses, spentOn } from './logic.js'
+import { mergeExpenses, spentOn, isChore } from './logic.js'
 import { ExpensesBody } from './views-money.js'
 import { buildFilm, frameAt } from './film.js'
 import { MemoBody } from './views-memo.js'
@@ -16,7 +16,7 @@ import { pathBetween, roadBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_M
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r21'
+export const RELEASE = 'r22'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -131,13 +131,15 @@ function App() {
   const tripOver = !!model.tripEnd && now >= model.tripEnd
   const strict = tripOver && model.entries.some(e => e.type === 'visit' && e.status === 'done')
   for (const e of model.entries) {
-    e.did = didIt(e, now, strict)
+    e.chore = isChore(e)
+    e.did = didIt(e, now, strict) && !(tripOver && e.chore) // a practical step is not told as a visit when looking back
     if (e.type === 'visit') { const p = placeFor(e); e.pic = p ? placeIcon(p) : null }
     // What the sealed extras know about this item: a better name, the legs of an excursion, a doubt.
     const x = extraFor(e.id)
     if (!x) continue
     e.nick = x.nick || null; e.legs = x.legs || null; e.travel = x.travel || null; e.partOf = x.partOf || null
     e.about = x.about || null
+    if (x.chore) { e.chore = true; if (tripOver) e.did = false }
     e.away = !!x.away; e.areaName = x.area || null; e.flag = x.flag || null; e.xnote = x.note || null; e.xsrc = x.src || null; e.scene = x.scene || null
     if (x.icon && !e.icon) e.icon = x.icon
     if (x.nopin) e.place = null // a pin we do not trust is no pin: the saved plan itself is left as it is
@@ -468,7 +470,7 @@ function App() {
   const modalView = (() => {
     if (!modal) return null
     const m = modal
-    if (m.type === 'entry') { const e = model.byId.get(m.id); return html`<${Sheet} title=${e ? e.title : 'Removed'} onClose=${() => { close(); setSelected(null) }} tall=${true}><${EntryDetail} app=${app} id=${m.id} onClose=${() => { close(); setSelected(null) }} /><//>` }
+    if (m.type === 'entry') { const e = model.byId.get(m.id); return html`<${Sheet} title=${e ? (over && e.nick) || e.title : 'Removed'} onClose=${() => { close(); setSelected(null) }} tall=${true}><${EntryDetail} app=${app} id=${m.id} onClose=${() => { close(); setSelected(null) }} /><//>` }
     if (m.type === 'edit') return html`<${Sheet} key=${'edit' + (m.id || '') + JSON.stringify(m.draft?.place || '')} title=${m.id ? 'Edit' : 'Add to the plan'} onClose=${close} tall=${true}><${Editor} app=${app} id=${m.id} draft=${m.draft} onClose=${close} /><//>`
     if (m.type === 'move') { const e = model.byId.get(m.id); return html`<${Sheet} title=${m.schedule && e?.s === null ? `Set a time` : 'Move to…'} kicker=${e?.title} onClose=${close}><${MoveBody} app=${app} id=${m.id} schedule=${m.schedule} target=${m.target} onClose=${close} /><//>` }
     if (m.type === 'shore') return html`<${Sheet} title="All aboard" kicker=${m.stop} onClose=${close}><${ShoreBody} app=${app} id=${m.id} stopName=${m.stop} onClose=${close} /><//>`

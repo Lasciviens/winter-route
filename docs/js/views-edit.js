@@ -360,7 +360,7 @@ export function EntryDetail({ app, id, onClose }) {
     <div class="detail-top">
       <span class=${`detail-ic ${e.type === 'transport' ? `mode-${e.mode}` : `cat-${e.cat || e.type}`}`}><${Icon} name=${entryIcon(e)} size=${22} /></span>
       <div>
-        <p class="kicker">${catLabel(e)}${e.line && e.type === 'transport' && e.line !== catLabel(e) ? ` · ${e.line}` : ''}${e.operator ? ` · ${e.operator}` : ''}</p>
+        <p class="kicker">${app.over && aboutOf(e)?.kind ? aboutOf(e).kind : html`${catLabel(e)}${e.line && e.type === 'transport' && e.line !== catLabel(e) ? ` · ${e.line}` : ''}${e.operator ? ` · ${e.operator}` : ''}`}</p>
         ${e.type === 'transport' && e.s !== null && html`<p class="detail-times"><b>${timeOf(e.s)}</b> ${e.from?.name}${e.from?.detail ? html` <small>${e.from.detail}</small>` : ''}<br /><b>${timeOf(e.e)}</b> ${e.to?.name}${e.to?.detail ? html` <small>${e.to.detail}</small>` : ''}${dateOf(e.e) !== dateOf(e.s) ? html` <small>${fmtDate(dateOf(e.e))}</small>` : ''}</p>
           <p class="mute">${weekday(e.date)} ${fmtDate(e.date)} · ${fmtDur(e.dur)}${e.group ? ` · ${e.group}, leg ${e.leg}` : ''}</p>`}
         ${e.type === 'visit' && html`<p class="detail-times">${e.s !== null ? html`<b>${timeOf(e.s)}–${timeOf(e.e)}</b> · ${fmtDur(e.dur)}` : e.date ? (app.over ? '' : 'Any time that day') : 'No date yet'}</p>
@@ -372,24 +372,23 @@ export function EntryDetail({ app, id, onClose }) {
     </div>
 
     ${e.scene && html`<${Scene} kind=${e.scene} label=${e.place?.name || e.title} />`}
-    ${app.over && aboutOf(e) && html`<section class="detail-sec"><${About} e=${e} /></section>`}
-    ${(e.legs || e.travel || e.xnote || e.flag) && html`<section class="detail-sec">
+    ${app.over && aboutOf(e) && html`<section class="detail-sec"><${About} e=${e} bare=${true} /></section>`}
+    ${(e.legs || e.travel || e.xnote) && html`<section class="detail-sec">
       ${e.xnote && html`<p>${e.xnote}</p>`}
       ${e.legs && html`<h3>How we went</h3><ol class="legs">${e.legs.map((l, i) => html`<li key=${i}><${Icon} name=${l.stop ? 'pin' : l.mode} size=${15} /><span>${l.stop ? l.name : html`<b>${l.name || (l.mode === 'boat' ? 'Boat' : 'Bus')}</b> · ${l.from} → ${l.to}`}</span></li>`)}</ol>`}
       ${e.travel && html`<p><b>${e.travel.mode === 'bus' ? 'Bus' : 'Ride'}${e.travel.line ? ` ${e.travel.line}` : ''}</b> · ${e.travel.from} → ${e.travel.to}</p>`}
       ${e.xsrc && html`<p class="field-hint">${e.xsrc}</p>`}
-      ${e.flag && html`<p class="note warn"><${Icon} name="info" size=${16} /><span>${e.flag}</span></p>`}
     </section>`}
     ${!app.over && issues.length > 0 && html`<ul class="issues block">${issues.map((i, k) => html`<li key=${k} class=${i.level}><${Icon} name="alert" size=${16} />${i.msg}</li>`)}</ul>`}
 
-    ${e.type === 'transport' && e.board && html`<section class="detail-sec">
+    ${e.type === 'transport' && e.board && !app.over && html`<section class="detail-sec">
       <h3>Boarding</h3>
       <p><b>${e.board.place?.name}</b>${e.board.walkMin ? ` · ${fmtDur(e.board.walkMin)} walk from the previous arrival` : ''} · be there ${fmtDur(e.board.bufferMin ?? model.cfg.bufferMin)} before${e.board.target ? ` · safer target ${e.board.target}` : ''}</p>
       ${e.board.text && html`<p>${e.board.text}</p>`}
       ${hasCoords(e.board.place) && !app.over && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place: e.board.place })}><${Icon} name="directions" size=${16} />Directions to boarding</button>`}
     </section>`}
-    ${e.arrive && html`<section class="detail-sec"><h3>On arrival</h3><p>${e.arrive}</p></section>`}
-    ${(D.platform || D.stop || D.seat || D.checkin || D.checkout || D.boarding || D.booking || D.cabin || e.resTime || (app.money && e.price !== undefined) || e.headsign) && html`<dl class="facts">
+    ${e.arrive && !app.over && html`<section class="detail-sec"><h3>On arrival</h3><p>${e.arrive}</p></section>`}
+    ${!app.over && (D.platform || D.stop || D.seat || D.checkin || D.checkout || D.boarding || D.booking || D.cabin || e.resTime || (app.money && e.price !== undefined) || e.headsign) && html`<dl class="facts">
       ${e.headsign && e.type === 'transport' && html`<div><dt>Destination shown</dt><dd>${e.headsign}</dd></div>`}
       ${D.platform && html`<div><dt>Platform</dt><dd>${D.platform}</dd></div>`}
       ${D.stop && html`<div><dt>Stop</dt><dd>${D.stop}</dd></div>`}
@@ -409,15 +408,16 @@ export function EntryDetail({ app, id, onClose }) {
       ${hasCoords(place) && html`<div class="btnrow">${!app.over && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>`}
         <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap({ ...place, name: e.title || place.name }, placeFor(e)?.track) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
     </section>`}
-    ${app.money && e.type !== 'task' && (() => { const o = app.spent?.sums[e.id], also = app.spent?.covered[e.id] || []; return html`<section class="detail-sec">
+    ${app.money && e.type !== 'task' && (!app.over || app.spent?.sums[e.id] || (app.spent?.covered[e.id] || []).length > 0) && (() => { const o = app.spent?.sums[e.id], also = app.spent?.covered[e.id] || []; return html`<section class="detail-sec">
       <h3>Spent here${o ? html` <span class="count">${money(o.sum)}</span>` : ''}</h3>
       ${o && html`<ul class="spent-here">${o.items.map(x => html`<li key=${x.id}><span>${x.title}${x.guessed ? html` <span class="mute">(matched by its name)</span>` : ''}</span><b>${money(x.amount)}</b></li>`)}</ul>`}
       ${also.map(x => html`<p key=${x.id} class="mute">Covered by “${x.title}” (${money(x.amount)}), which is counted under ${app.model.byId.get(x.refs[0])?.title || 'another item'}.</p>`)}
       ${!o && !also.length && html`<p class="mute">Nothing matched with this.</p>`}
-      <div class="btnrow"><button class="btn small ghost" onClick=${() => app.open({ type: 'costs', preset: { ref: e.id, date: e.date || (e.type === 'stay' ? e.from : app.date) } })}><${Icon} name="plus" size=${16} />Add an expense here</button></div>
+      ${!app.over && html`<div class="btnrow"><button class="btn small ghost" onClick=${() => app.open({ type: 'costs', preset: { ref: e.id, date: e.date || (e.type === 'stay' ? e.from : app.date) } })}><${Icon} name="plus" size=${16} />Add an expense here</button></div>`}
     </section>` })()}
     ${e.type === 'visit' && html`<${Safe}><${AboutPlace} app=${app} e=${e} /><//>`}
-    ${e.notes && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}
+    ${e.notes && !app.over && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}
+    ${e.notes && app.over && html`<details class="plan-note"><summary>Note written while planning</summary><p class="pre">${e.notes}</p></details>`}
     ${(ticket || link) && html`<div class="btnrow">
       ${ticket && html`<a class="btn" href=${ticket} target="_blank" rel="noopener"><${Icon} name="ticket" size=${17} />Open ticket</a>`}
       ${link && html`<a class="btn ghost" href=${link} target="_blank" rel="noopener"><${Icon} name="link" size=${17} />Booking page</a>`}
@@ -433,7 +433,7 @@ export function EntryDetail({ app, id, onClose }) {
     </section>`}
     ${e.type === 'transport' && e.s !== null && !app.over && html`<${Safe}><${Live} app=${app} e=${e} /><//><${Safe}><${SeaState} app=${app} j=${e} /><//>`}
     ${e.type === 'transport' && e.s !== null && html`<${Safe}><${Scenery} app=${app} e=${e} /><//>`}
-    ${e.type === 'transport' && html`<section class="detail-sec source">
+    ${e.type === 'transport' && !app.over && html`<section class="detail-sec source">
       <h3>Route on the map</h3>
       ${route ? html`<p><span class=${`q ${route.quality}`}>${quality(route)}</span> ${route.km} km. ${route.src}.</p>${route.note && html`<p>${route.note}</p>`}`
         : html`<p><span class="q gap">Not traced</span> No route line is drawn for this journey. The map shows only its known stops, never a straight line between them.</p>`}

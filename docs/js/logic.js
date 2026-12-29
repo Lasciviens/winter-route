@@ -196,3 +196,16 @@ export function arrangeExpenses(list, f = {}, sort = 'day') {
   const by = { day: (a, b) => String(a.day).localeCompare(String(b.day)) || String(a.title).localeCompare(String(b.title)), high: (a, b) => b.amount - a.amount, low: (a, b) => a.amount - b.amount, name: (a, b) => String(a.title).localeCompare(String(b.title)) }
   return out.sort(by[sort] || by.day)
 }
+
+/**
+ * A practical step of the plan rather than something we did: getting to a station,
+ * a transfer with the luggage, checking in, a break pencilled in. Useful while
+ * travelling; when looking back it is not told as a visit.
+ */
+export function isChore(e) {
+  if (!e || e.type !== 'visit') return false
+  if (e.cat === 'break') return true
+  const t = String(e.title || '').toLowerCase()
+  return /^(reach|get to|go to|walk to|transfer to|check[ -]?in\b|check[ -]?out\b|drop the bags|drop off|leave the bags|collect the|pick up the|early luggage|luggage|pack\b)/.test(t)
+    || /\b(before (the )?departure|luggage drop|left luggage|with (both|the|our) (suitcases|bags))\b/.test(t)
+}
