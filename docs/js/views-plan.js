@@ -9,6 +9,7 @@ import { BASE_OPTIONS } from './map.js'
 import * as S from './store.js'
 import { Safe, ExtrasBlock } from './views-extra.js'
 import { TripNumbers } from './views-road.js'
+import { KeptAside } from './views-memo.js'
 
 // ── drag and drop (pointer events, so it works with a thumb) ────────────────
 function useDrag(onDrop) {
@@ -220,7 +221,7 @@ export function MoreView({ app }) {
       <h3 class="sec">Expenses</h3>
       <label class="check"><input type="checkbox" checked=${app.money} onChange=${e => app.setMoney(e.target.checked)} /> Show expenses and prices on this phone</label>
       ${app.money
-        ? html`<div class="btnrow wrap"><button class="btn" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${17} />Expenses · ${S.all('expense').length}</button></div>`
+        ? html`<div class="btnrow wrap"><button class="btn" onClick=${() => app.open({ type: 'costs' })}><${Icon} name="coins" size=${17} />Expenses · ${(app.expenses || []).length}</button></div>`
         : html`<p class="mute">Hidden: no amounts are shown anywhere in the app. Nothing is removed, and the other phone decides for itself.</p>`}
     </section>
 
@@ -233,6 +234,8 @@ export function MoreView({ app }) {
         <button onClick=${() => app.open({ type: 'activity' })}><${Icon} name="people" size=${20} /><span><b>From the other phone</b><small>${S.store.unseen > 0 ? `${S.store.unseen} new change${S.store.unseen > 1 ? 's' : ''}` : 'Recent changes, and a note to send'}</small></span>${S.store.unseen > 0 ? html`<i class="newdot"></i>` : ''}<${Icon} name="right" size=${16} /></button>
       </div>
     </section>
+
+    ${app.over && html`<${Safe}><${KeptAside} app=${app} /><//>`}
 
     <${Safe}><${TripNumbers} app=${app} /><//>
 

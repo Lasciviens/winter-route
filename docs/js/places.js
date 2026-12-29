@@ -18,9 +18,19 @@ const listeners = new Set()
 export const onPlaces = fn => { listeners.add(fn); return () => listeners.delete(fn) }
 export const placeById = id => byId.get(id) || null
 
+/**
+ * What we know about the trip beyond the plan, sealed with the catalogue: better names for
+ * journeys, the legs of an excursion, expenses, and notes on what is uncertain. Keyed by the
+ * ids of plan items; nothing here is written to the saved plan.
+ */
+export let EXTRAS = { entries: {}, days: {}, expenses: [] }
+export const extraFor = id => (id && EXTRAS.entries[id]) || null
+
 /** Put a catalogue in use. */
-export function loadPlaces(list) {
+export function loadPlaces(list, extras = null) {
   PLACES = Array.isArray(list) ? list : []
+  const x = extras && typeof extras === 'object' ? extras : {}
+  EXTRAS = { entries: x.entries && typeof x.entries === 'object' ? x.entries : {}, days: x.days && typeof x.days === 'object' ? x.days : {}, expenses: Array.isArray(x.expenses) ? x.expenses : [], total: +x.total || 0 }
   byId = new Map(PLACES.map(p => [p.id, p]))
   // Where each town is: the middle of its places.
   CITY = new Map()
@@ -49,7 +59,8 @@ export async function unlockPlaces(code, sealed = SEALED) {
       try { raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(k.iv) }, kek, bytes(k.wrap)) } catch { continue }
       const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(sealed.iv) }, key, bytes(sealed.data))
-      loadPlaces(JSON.parse(new TextDecoder().decode(plain)))
+      const data = JSON.parse(new TextDecoder().decode(plain))
+      if (Array.isArray(data)) loadPlaces(data); else loadPlaces(data.places, data.extras)
       return true
     }
   } catch (e) { console.warn('the places catalogue stays closed', e) }

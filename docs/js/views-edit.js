@@ -8,29 +8,31 @@ import * as S from './store.js'
 import { Safe, Scenery, Live, SeaState } from './views-extra.js'
 import { AboutPlace, Rank, rankOf, openIssue } from './views-places.js'
 import { placeFor } from './places.js'
+import { Scene } from './views-memo.js'
 
 const clean = o => { const out = {}; for (const [k, v] of Object.entries(o)) if (v !== '' && v !== null && v !== undefined && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) out[k] = v; return out }
 const dayLabel = d => `${weekday(d, true)} ${fmtDate(d)}`
 
-export function DateSelect({ app, value, onChange, allowNone = false, noneLabel = 'No date (shortlist)' }) {
-  const custom = value && !app.tripDates.includes(value)
+export function DateSelect({ app, value, onChange, allowNone = false }) {
+  // The phone's own date picker. The name of the trip day is shown beside it, since the picker cannot.
+  const title = value ? S.get(`day:${value}`)?.data.title || '' : ''
   return html`<div class="datesel">
-    <select value=${value || ''} onChange=${e => onChange(e.target.value || null)} aria-label="Date">
-      ${allowNone && html`<option value="">${noneLabel}</option>`}
-      ${app.tripDates.map(d => html`<option key=${d} value=${d}>${dayLabel(d)}${S.get(`day:${d}`)?.data.title ? ` · ${S.get(`day:${d}`).data.title}` : ''}</option>`)}
-      ${custom && html`<option value=${value}>${dayLabel(value)}</option>`}
-    </select>
+    <input class="datein" type="date" value=${value || ''} required=${!allowNone} onInput=${e => { const v = e.target.value; if (isDate(v)) onChange(v); else if (allowNone && !v) onChange(null) }} aria-label="Date" />
+    ${title && html`<small class="datesel-day">${weekday(value, true)} · ${title}</small>`}
   </div>`
 }
 
 export function DurationPicker({ value, onChange }) {
   const [custom, setCustom] = useState(!DURATIONS.includes(+value))
+  // What is typed is kept as typed, so the field can be emptied before a new number goes in.
+  const [txt, setTxt] = useState(String(value ?? ''))
+  const type = e => { const t = e.target.value.replace(/\D/g, '').slice(0, 4); setTxt(t); if (t !== '' && +t >= 1) onChange(Math.min(1440, +t)) }
   return html`<div class="durs">
     <div class="chips wrap" role="group" aria-label="Time to spend there">
-      ${DURATIONS.map(d => html`<button type="button" key=${d} class=${`chip ${!custom && +value === d ? 'on' : ''}`} aria-pressed=${!custom && +value === d} onClick=${() => { setCustom(false); onChange(d) }}>${d < 60 ? `${d} min` : fmtDur(d)}</button>`)}
-      <button type="button" class=${`chip ${custom ? 'on' : ''}`} aria-pressed=${custom} onClick=${() => setCustom(true)}>Custom</button>
+      ${DURATIONS.map(d => html`<button type="button" key=${d} class=${`chip ${!custom && +value === d ? 'on' : ''}`} aria-pressed=${!custom && +value === d} onClick=${() => { setCustom(false); setTxt(String(d)); onChange(d) }}>${d < 60 ? `${d} min` : fmtDur(d)}</button>`)}
+      <button type="button" class=${`chip ${custom ? 'on' : ''}`} aria-pressed=${custom} onClick=${() => { setCustom(true); setTxt(String(value ?? '')) }}>Custom</button>
     </div>
-    ${custom && html`<label class="inline-num"><input type="number" inputmode="numeric" min="5" max="1440" step="5" value=${value} onInput=${e => onChange(Math.max(1, Math.min(1440, +e.target.value || 0)))} aria-label="Minutes" /> minutes</label>`}
+    ${custom && html`<label class="inline-num"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value=${txt} onInput=${type} onBlur=${() => { if (txt === '' || +txt < 1) setTxt(String(value ?? '')) }} aria-label="Minutes" /> minutes</label>`}
   </div>`
 }
 
@@ -170,6 +172,7 @@ export function Editor({ app, id, draft, onClose }) {
       for (const k of ['from', 'to', 'dep', 'arr', 'mode', 'line', 'stops', 'route', 'board']) delete data[k]
     }
     for (const k of ['notes', 'hours', 'price', 'resTime', 'link', 'ticket', 'details']) if (!(k in common)) delete data[k]
+    if (f.hidden) data.hidden = true; else delete data.hidden
     const newId = id || S.newId('e')
     S.change(existing ? `Saved “${title}”` : `Added “${title}”`, () => S.put(newId, 'entry', data), { quiet: !!existing })
     onClose()
@@ -187,8 +190,8 @@ export function Editor({ app, id, draft, onClose }) {
       <div class="grid2">
         <${Field} label="From"><input value=${f.fromName} onInput=${e => set({ fromName: e.target.value })} /><//>
         <${Field} label="To"><input value=${f.toName} onInput=${e => set({ toName: e.target.value })} /><//>
-        <${Field} label="Departure"><div class="dt"><${DateSelect} app=${app} value=${f.depDate} onChange=${v => set({ depDate: v, arrDate: f.arrDate < v ? v : f.arrDate })} /><${TimeInput} value=${f.depTime} onChange=${v => set({ depTime: v })} label="Departure time (24-hour, HH:MM)" /></div><//>
-        <${Field} label="Arrival"><div class="dt"><${DateSelect} app=${app} value=${f.arrDate} onChange=${v => set({ arrDate: v })} /><${TimeInput} value=${f.arrTime} onChange=${v => set({ arrTime: v })} label="Arrival time (24-hour, HH:MM)" /></div><//>
+        <${Field} label="Departure"><div class="dt"><${DateSelect} app=${app} value=${f.depDate} onChange=${v => set({ depDate: v, arrDate: f.arrDate < v ? v : f.arrDate })} /><${TimeInput} value=${f.depTime} onChange=${v => set({ depTime: v })} label="Departure time" /></div><//>
+        <${Field} label="Arrival"><div class="dt"><${DateSelect} app=${app} value=${f.arrDate} onChange=${v => set({ arrDate: v })} /><${TimeInput} value=${f.arrTime} onChange=${v => set({ arrTime: v })} label="Arrival time" /></div><//>
         <${Field} label="Line or ship"><input value=${f.line} onInput=${e => set({ line: e.target.value })} placeholder="Line number or ship name" /><//>
       </div>
       ${existing?.data.stops && html`<p class="field-hint">Changing the departure moves the intermediate timetable references by the same amount. The traced route stays as it is.</p>`}`}
@@ -206,7 +209,7 @@ export function Editor({ app, id, draft, onClose }) {
         <${Chips} cls="wrap" options=${[{ id: 'time', label: 'At a time' }, { id: 'day', label: 'Any time that day' }, { id: 'idea', label: 'Idea, no date yet' }]} value=${f.when} onChange=${when => set({ when, date: when === 'idea' ? f.date : (f.date || app.date), start: when === 'time' && !f.start ? (suggestStart(app.model, f.date || app.date, +f.dur || 60, dateOf(app.T) === (f.date || app.date) ? app.T : null) || '12:00') : f.start })} />
         ${f.when !== 'idea' && html`<div class="dt">
           <${DateSelect} app=${app} value=${f.date} onChange=${date => set({ date })} />
-          ${f.when === 'time' && html`<${TimeInput} value=${f.start} onChange=${v => set({ start: v })} label="Start time (24-hour, HH:MM)" />`}
+          ${f.when === 'time' && html`<${TimeInput} value=${f.start} onChange=${v => set({ start: v })} label="Start time" />`}
         </div>`}
         ${f.when === 'time' && html`
           <span class="field-label">Time to spend there</span>
@@ -241,6 +244,11 @@ export function Editor({ app, id, draft, onClose }) {
         <${Field} label="Booking reference"><input value=${f.booking} onInput=${e => set({ booking: e.target.value })} /><//>
         <${Field} label="Seats or cabin note"><input value=${f.cabin} onInput=${e => set({ cabin: e.target.value })} /><//>
       </div>
+    </div>`}
+    ${existing && html`<div class="editmore">
+      <label class="check"><input type="checkbox" checked=${!!f.hidden} onChange=${e => set({ hidden: e.target.checked })} /> Hide from the review and the map</label>
+      <p class="field-hint tight">Nothing is removed. Hidden items are listed under More, where they can be shown again.</p>
+      <${ConfirmButton} label="Delete" confirm="Tap again to delete for good" icon="trash" cls="btn ghost danger" onConfirm=${() => { S.change(`Deleted “${f.title || existing.data.title}”`, () => S.remove(id)); onClose(); app.close() }} />
     </div>`}
     ${error && html`<p class="formerror" role="alert"><${Icon} name="alert" size=${16} />${error}</p>`}
     <div class="formfoot">
@@ -363,6 +371,14 @@ export function EntryDetail({ app, id, onClose }) {
       </div>
     </div>
 
+    ${e.scene && html`<${Scene} kind=${e.scene} label=${e.place?.name || e.title} />`}
+    ${(e.legs || e.travel || e.xnote || e.flag) && html`<section class="detail-sec">
+      ${e.xnote && html`<p>${e.xnote}</p>`}
+      ${e.legs && html`<h3>How we went</h3><ol class="legs">${e.legs.map((l, i) => html`<li key=${i}><${Icon} name=${l.stop ? 'pin' : l.mode} size=${15} /><span>${l.stop ? l.name : html`<b>${l.name || (l.mode === 'boat' ? 'Boat' : 'Bus')}</b> · ${l.from} → ${l.to}`}</span></li>`)}</ol>`}
+      ${e.travel && html`<p><b>${e.travel.mode === 'bus' ? 'Bus' : 'Ride'}${e.travel.line ? ` ${e.travel.line}` : ''}</b> · ${e.travel.from} → ${e.travel.to}</p>`}
+      ${e.xsrc && html`<p class="field-hint"><b>Dashed lines on the map are approximate.</b> ${e.xsrc}</p>`}
+      ${e.flag && html`<p class="note warn"><${Icon} name="info" size=${16} /><span>${e.flag}</span></p>`}
+    </section>`}
     ${!app.over && issues.length > 0 && html`<ul class="issues block">${issues.map((i, k) => html`<li key=${k} class=${i.level}><${Icon} name="alert" size=${16} />${i.msg}</li>`)}</ul>`}
 
     ${e.type === 'transport' && e.board && html`<section class="detail-sec">
@@ -392,9 +408,11 @@ export function EntryDetail({ app, id, onClose }) {
       ${hasCoords(place) && html`<div class="btnrow">${!app.over && html`<button class="btn small" onClick=${() => app.open({ type: 'directions', place })}><${Icon} name="directions" size=${16} />Directions</button>`}
         <button class="btn small ghost" onClick=${() => { onClose(); app.showOnMap({ ...place, name: e.title || place.name }, placeFor(e)?.track) }}><${Icon} name="map" size=${16} />Show on map</button></div>`}
     </section>`}
-    ${app.money && e.type !== 'task' && (() => { const mine = S.all('expense').filter(x => x.data.ref === e.id); const total = mine.reduce((n, x) => n + (+x.data.amount || 0), 0); return html`<section class="detail-sec">
-      <h3>Spent here${mine.length ? html` <span class="count">${money(Math.round(total * 100) / 100)}</span>` : ''}</h3>
-      ${mine.length > 0 && html`<ul class="spent-here">${mine.map(x => html`<li key=${x.id}><span>${x.data.title}</span><b>${money(x.data.amount)}</b></li>`)}</ul>`}
+    ${app.money && e.type !== 'task' && (() => { const o = app.spent?.sums[e.id], also = app.spent?.covered[e.id] || []; return html`<section class="detail-sec">
+      <h3>Spent here${o ? html` <span class="count">${money(o.sum)}</span>` : ''}</h3>
+      ${o && html`<ul class="spent-here">${o.items.map(x => html`<li key=${x.id}><span>${x.title}${x.guessed ? html` <span class="mute">(matched by its name)</span>` : ''}</span><b>${money(x.amount)}</b></li>`)}</ul>`}
+      ${also.map(x => html`<p key=${x.id} class="mute">Covered by “${x.title}” (${money(x.amount)}), which is counted under ${app.model.byId.get(x.refs[0])?.title || 'another item'}.</p>`)}
+      ${!o && !also.length && html`<p class="mute">Nothing matched with this.</p>`}
       <div class="btnrow"><button class="btn small ghost" onClick=${() => app.open({ type: 'costs', preset: { ref: e.id, date: e.date || (e.type === 'stay' ? e.from : app.date) } })}><${Icon} name="plus" size=${16} />Add an expense here</button></div>
     </section>` })()}
     ${e.type === 'visit' && html`<${Safe}><${AboutPlace} app=${app} e=${e} /><//>`}

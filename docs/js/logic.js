@@ -147,3 +147,52 @@ export function spentByEntry(expenses, byId) {
   }
   return out
 }
+
+/**
+ * Every expense we know of, as one list: those written down in the app (they can be
+ * changed there) and the list sealed with the app (fixed). A sealed one that was also
+ * written down in the app is not listed twice. Each gets the plan items it belongs to:
+ * the ones named for it, or else a guess from its name; and the trip day it counts
+ * for, which for a ticket paid weeks ahead is the day of the journey.
+ *   own:    [{ id, title, amount, date, ref, by, split, at }]
+ *   sealed: [{ id, title, amount, date, refs, cat, city, cityGuess, note, src }]
+ */
+export function mergeExpenses(own, sealed, entries, byId) {
+  const out = []
+  const dayOf = e => (e ? e.date || (typeof e.from === 'string' ? e.from : '') || (e.dep ? String(e.dep).slice(0, 10) : '') : '')
+  const settle = x => {
+    let refs = (x.refs || []).filter(r => byId.get(r)), guessed = false
+    if (!refs.length) { const g = matchExpense({ title: x.title, date: x.date, at: x.at }, entries); if (g) { refs = [g.id]; guessed = true } }
+    const first = refs.length ? byId.get(refs[0]) : null
+    return { ...x, amount: Math.round((+x.amount || 0) * 100) / 100, refs, guessed, day: dayOf(first) || x.date || '', early: !!(first && x.date && dayOf(first) && x.date < dayOf(first)) }
+  }
+  for (const x of own) out.push(settle({ ...x, own: true, refs: x.ref ? [x.ref] : [] }))
+  for (const x of sealed) {
+    const twin = out.some(o => o.own && Math.abs(o.amount - (+x.amount || 0)) < 0.005 && (o.date === x.date || o.refs.some(r => (x.refs || []).includes(r))))
+    if (!twin) out.push(settle({ ...x, own: false }))
+  }
+  return out
+}
+/**
+ * What was spent on each plan item. An expense that covers several items (one pass for
+ * two bus rides, a cruise with its lunch) is counted once, on the first of them; the
+ * others get a note that they were covered by it.
+ */
+export function spentOn(list) {
+  const sums = {}, covered = {}
+  for (const x of list) {
+    if (!x.refs || !x.refs.length) continue
+    const o = sums[x.refs[0]] || (sums[x.refs[0]] = { sum: 0, n: 0, items: [] })
+    o.sum = Math.round((o.sum + x.amount) * 100) / 100; o.n++; o.items.push(x)
+    for (const r of x.refs.slice(1)) (covered[r] || (covered[r] = [])).push(x)
+  }
+  return { sums, covered }
+}
+/** Filter and sort a merged list. f: { cat, city, place: 'all'|'with'|'without', q }, sort: 'day'|'high'|'low'|'name'. */
+export function arrangeExpenses(list, f = {}, sort = 'day') {
+  const q = String(f.q || '').trim().toLowerCase()
+  const out = list.filter(x => (!f.cat || f.cat === 'all' || (x.cat || 'Other') === f.cat) && (!f.city || f.city === 'all' || (x.city || '') === f.city)
+    && (f.place === 'with' ? x.refs.length > 0 : f.place === 'without' ? x.refs.length === 0 : true) && (!q || `${x.title} ${x.note || ''}`.toLowerCase().includes(q)))
+  const by = { day: (a, b) => String(a.day).localeCompare(String(b.day)) || String(a.title).localeCompare(String(b.title)), high: (a, b) => b.amount - a.amount, low: (a, b) => a.amount - b.amount, name: (a, b) => String(a.title).localeCompare(String(b.title)) }
+  return out.sort(by[sort] || by.day)
+}

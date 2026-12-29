@@ -7,12 +7,16 @@ import { buildModel, stateAt, dayPlan, mapData, focusFor, boundsOf, stepFrom, di
 import { toMs, dateOf, timeOf, hm, minOfDay, addDays, fmtDate, fmtDur, fmtCountdown, weekday, isTime } from './time.js'
 import { MapController } from './map.js'
 import { highlights } from './scenic.js'
-import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces, tracksFor } from './places.js'
+import { suggestionsFor, placeById, placeFor, unlockPlaces, onPlaces, tracksFor, extraFor, EXTRAS } from './places.js'
+import { mergeExpenses, spentOn } from './logic.js'
+import { ExpensesBody } from './views-money.js'
+import { buildFilm, frameAt } from './film.js'
+import { MemoBody } from './views-memo.js'
 import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './paths.js'
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r17'
+export const RELEASE = 'r18'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -123,17 +127,43 @@ function App() {
     return () => { live = false; clearTimeout(t) }
   }, [S.store.version, S.store.signedIn, Math.floor(now / 60000)])
   // What is in the plan counts as done once its time has passed (by the real clock, not a preview).
-  for (const e of model.entries) { e.did = didIt(e, now); if (e.type === 'visit') { const p = placeFor(e); e.pic = p ? placeIcon(p) : null } }
+  // Once the trip is over and visits have been confirmed one by one, only those count as visits.
+  const tripOver = !!model.tripEnd && now >= model.tripEnd
+  const strict = tripOver && model.entries.some(e => e.type === 'visit' && e.status === 'done')
+  for (const e of model.entries) {
+    e.did = didIt(e, now, strict)
+    if (e.type === 'visit') { const p = placeFor(e); e.pic = p ? placeIcon(p) : null }
+    // What the sealed extras know about this item: a better name, the legs of an excursion, a doubt.
+    const x = extraFor(e.id)
+    if (!x) continue
+    e.nick = x.nick || null; e.legs = x.legs || null; e.travel = x.travel || null; e.partOf = x.partOf || null
+    e.away = !!x.away; e.areaName = x.area || null; e.flag = x.flag || null; e.xnote = x.note || null; e.xsrc = x.src || null; e.scene = x.scene || null
+    if (x.icon && !e.icon) e.icon = x.icon
+    if (x.nopin) e.place = null // a pin we do not trust is no pin: the saved plan itself is left as it is
+  }
   // Once the last journey has arrived the app is a keepsake: no clock to follow and nothing to
   // plan. It shows the whole trip, or one of its days as it was.
   const over = !!model.tripEnd && now >= model.tripEnd
   const firstDay = model.tripStart ? dateOf(model.tripStart) : today, lastDay = model.tripEnd ? dateOf(model.tripEnd) : today
-  const whole = over && (view.follow || !view.date)
-  const date = whole ? addDays(lastDay, 1) : view.follow ? today : view.date
-  const T = over ? toMs(date) : view.follow ? now : toMs(`${date}T${hm(view.min)}`)
+  // The trip as a short film: scenes worked out from the plan and drawn live on the map (see film.js).
+  const film = useMemo(() => { try { return over ? buildFilm(model, { name: S.store.tripName || 'The trip', dates: `${fmtDate(firstDay).slice(0, 5)}–${fmtDate(lastDay)}` }) : null } catch { return null } }, [model, pv, strict, over])
+  const [play, setPlay] = useState(null) // { sec, on } while the film is on screen
+  useEffect(() => {
+    if (!play || !play.on || !film) return
+    let last = performance.now()
+    const t = setInterval(() => { const n = performance.now(), dt = Math.min(0.3, (n - last) / 1000); last = n; setPlay(p => (!p || !p.on ? p : p.sec + dt >= film.dur ? { sec: film.dur, on: false } : { ...p, sec: p.sec + dt })) }, 66)
+    return () => clearInterval(t)
+  }, [play && play.on, film])
+  const fr = play && film && film.segs.length ? frameAt(film, play.sec) : null
+  const whole = over && !fr && (view.follow || !view.date)
+  const date = fr ? fr.date : whole ? addDays(lastDay, 1) : view.follow ? today : view.date
+  const T = fr ? fr.T : over ? toMs(date) : view.follow ? now : toMs(`${date}T${hm(view.min)}`)
   const st = useMemo(() => stateAt(model, T), [model, T])
   const plan = useMemo(() => dayPlan(model, date), [model, date])
-  const md = useMemo(() => mapData(model, date, T, now), [model, date, T, pv, Math.floor(now / 300000)])
+  // Every expense we know of, matched with what it was for (see mergeExpenses).
+  const expenses = useMemo(() => { try { return mergeExpenses(S.all('expense').map(d => ({ id: d.id, ...d.data })), EXTRAS.expenses, model.entries, model.byId) } catch { return [] } }, [model, pv, S.store.version])
+  const spent = useMemo(() => spentOn(expenses), [expenses])
+  const md = useMemo(() => mapData(model, date, T, now), [model, date, T, pv, strict, Math.floor(now / 300000)])
   const tripDates = useMemo(() => {
     const a = model.trip.prep || model.trip.start || (model.tripStart ? dateOf(model.tripStart) : today)
     const b = model.trip.end || (model.tripEnd ? dateOf(model.tripEnd) : a)
@@ -143,8 +173,10 @@ function App() {
   }, [model, today])
 
   const memDays = tripDates.filter(d => d >= firstDay && d <= lastDay)
-  const areas = useMemo(() => { try { return areasOf(model, now) } catch { return [] } }, [model, Math.floor(now / 300000)])
+  const areas = useMemo(() => { try { return areasOf(model, now) } catch { return [] } }, [model, pv, strict, Math.floor(now / 300000)])
   const camMode = over ? (whole ? 'trip' : 'day') : cam.mode
+  const startFilm = () => { setModal(null); setDates(false); setGoal(null); setTabRaw('map'); setFull(true); setPlay({ sec: 0, on: true }) }
+  const stopFilm = () => { setPlay(null); setFull(false); setView({ follow: true, date: null, min: 0, playing: false }); setCam(c => ({ follow: true, mode: 'trip', nonce: c.nonce + 1 })) }
   useEffect(() => { ctl.current?.setReview(over) }, [over, mapState.ready])
 
   const defaultMin = d => {
@@ -216,6 +248,7 @@ function App() {
       onUserMove: () => setCam(x => (x.follow ? { ...x, follow: false } : x)),
       onBearing: b => setBearing(Math.round(b)),
       onEntry: id => openEntryRef.current?.(id),
+      onSpot: ids => openRef.current?.({ type: 'spot', ids }),
       onSuggest: pid => openRef.current?.({ type: 'place', pid, date: dateRef.current }),
       onSight: p => S.showToast(`${p.when} · ${p.name}. ${p.text}`, { long: true }),
       onTrackStop: p => S.showToast(`${p.name}${p.note ? ` · ${p.note}` : ''}. On the way of “${p.tour}”.`, { long: true }),
@@ -231,7 +264,7 @@ function App() {
   const sheetH = wide || full ? 0 : tab === 'map' || sheet === 'peek' ? peekH : Math.round(innerHeight * 0.4)
   // The part of the map that the bars and the panel leave clear.
   const padFor = (h, isFull) => (wide ? { top: 96, bottom: 56, left: 60, right: 96 } : { top: 104, bottom: isFull ? 124 : h + 66, left: 46, right: 74 })
-  useEffect(() => { ctl.current?.setPadding(padFor(sheetH, full)) }, [wide, sheetH, full])
+  useEffect(() => { ctl.current?.setPadding(play ? { top: 60, bottom: 230, left: 40, right: 40 } : padFor(sheetH, full)) }, [wide, sheetH, full, !!play])
   // What can be seen from the window on the selected day's journeys, as dots beside the line.
   const sights = useMemo(() => {
     const d0 = toMs(date), d1 = toMs(addDays(date, 1))
@@ -248,7 +281,21 @@ function App() {
   // Places worth offering on the selected day, as small pins beside the ones in the plan.
   const suggest = useMemo(() => { if (over) return []; try { return suggestionsFor(model, date).filter(x => !x.missed && x.open.s !== 'closed').map(x => ({ id: x.place.id, name: x.place.n, lon: x.place.lon, lat: x.place.lat, icon: placeIcon(x.place), rank: x.place.pr, tone: x.open.tone })) } catch { return [] } }, [model, date, pv, over])
   // Routes that belong to places on this day (a boat tour's way through a fjord).
-  const tracks = useMemo(() => { try { return tracksFor(model, date).filter(t => !over || t.planned) } catch { return [] } }, [model, date, pv, over])
+  const tracks = useMemo(() => {
+    const out = []
+    try { out.push(...tracksFor(model, date).filter(t => !over || t.planned)) } catch {}
+    // The legs of an excursion and local rides we know of: once each way is enough on the map.
+    // A line that was not recorded is dashed (planned: false) and says so in the details.
+    const pin = id => { const p = model.byId.get(id)?.place; return p && p.lat !== null && p.lat !== undefined && isFinite(p.lat) && isFinite(p.lon) ? [p.lon, p.lat] : null }
+    const seen = new Set()
+    for (const e of model.entries) {
+      if (e.status === 'cancelled' || e.status === 'skipped' || e.hidden || !(whole || e.date === date)) continue
+      const add = (mode, line, name, approx) => { const k = [mode, ...[line[0], line[line.length - 1]].map(String).sort()].join('|'); if (seen.has(k)) return; seen.add(k); out.push({ id: `${e.id}:${seen.size}`, entryId: e.id, name, mode, line, stops: [], planned: !approx, mine: true }) }
+      for (const l of e.legs || []) if (Array.isArray(l.line) && l.line.length > 1) add(l.mode, l.line, l.mode === 'boat' ? e.nick || e.title : l.name || 'Bus', l.approx)
+      if (e.travel) { const a = pin(e.travel.fromRef), b = pin(e.travel.toRef); if (a && b) add(e.travel.mode || 'bus', [a, b], `${e.travel.mode === 'bus' ? 'Bus' : 'Ride'}${e.travel.line ? ` ${e.travel.line}` : ''}`, true) }
+    }
+    return out
+  }, [model, date, pv, over, whole])
   // The walk to the place we picked, from where the plan puts us (never from a device location).
   const nowK = st.now || {}
   const pos = st.position
@@ -261,14 +308,22 @@ function App() {
   useEffect(() => { setGoal(null) }, [date])
   const doneSig = model.entries.reduce((n, e) => n + (e.did ? 1 : 0), 0)
   // Looking back there is no "where we are now": no marker, no town lit up as here, no next sight.
-  const shown = useMemo(() => (over ? { md: { ...md, hubs: md.hubs.map(h => ({ ...h, here: false })) }, st: { ...st, position: null, ship: null, now: null }, sights: sightsNow.map(x => ({ ...x, passed: false, next: false })) } : { md, st, sights: sightsNow }), [over, md, st, sightsNow])
+  const shown = useMemo(() => (over ? { md: { ...md, hubs: md.hubs.map(h => ({ ...h, here: false, today: fr ? false : h.today })), places: md.places.filter(p => { const e = model.byId.get(p.entryId); return e && !e.hidden && (e.type === 'stay' || !strict || e.did) }) }, st: { ...st, position: fr && fr.pos ? { lon: fr.pos.lon, lat: fr.pos.lat, mode: fr.pos.mode, certain: true, label: '' } : fr && fr.seg.kind === 'ride' ? st.position : null, ship: null, now: fr && fr.seg.kind === 'ride' ? st.now : null }, sights: fr ? [] : sightsNow.map(x => ({ ...x, passed: false, next: false })) } : { md, st, sights: sightsNow }), [over, md, st, sightsNow, fr && fr.i, fr && fr.pos && fr.pos.lon])
   useEffect(() => { ctl.current?.update({ md: shown.md, st: shown.st, selectedId: selected, sights: shown.sights, suggest, tracks, path }) }, [shown, selected, suggest, tracks, path, doneSig, S.store.signedIn, mapState.ready])
   useEffect(() => { const t = setTimeout(() => ctl.current?.resize(), 60); return () => clearTimeout(t) }, [wide, tab, full])
   useEffect(() => {
     const c = ctl.current
-    if (!c || !cam.follow) return
+    if (!c || !fr) return
+    const seg = fr.seg
+    if (seg.kind === 'title') { const b = boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 2)], a.coords[a.coords.length - 1]])); if (b) c.frame(b, 9, `film:${fr.i}`, false) }
+    else if (seg.kind === 'stay') c.frame(seg.bounds, 13, `film:${fr.i}`, false)
+    else { const p = fr.pos || shown.st.position; if (p && isFinite(p.lat)) c.follow(p.lon, p.lat, seg.zoom || 12.5) }
+  }, [fr && fr.i, fr && fr.k, mapState.ready])
+  useEffect(() => {
+    const c = ctl.current
+    if (!c || !cam.follow || fr) return
     let f = null, key = ''
-    const mine = tracks.filter(t => t.planned)
+    const mine = tracks.filter(t => t.planned || t.mine)
     const dayPts = () => [...md.day.flatMap(s => s.coords), ...md.places.filter(p => !p.other).map(p => [p.lon, p.lat]), ...md.stops.map(s => [s.lon, s.lat]), ...mine.flatMap(t => [...t.line, ...(t.spurs || []).flat()]), !over && st.position ? [st.position.lon, st.position.lat] : null]
     const travelToday = md.all.filter(a => a.today).map(a => a.entryId).join(',')
     if (camMode === 'trip') { f = { bounds: boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[Math.floor(a.coords.length / 3)], a.coords[Math.floor(a.coords.length * 2 / 3)], a.coords[a.coords.length - 1]])), maxZoom: 9 }; key = 'trip' }
@@ -280,7 +335,7 @@ function App() {
     }
     if (!f || !f.bounds) { f = { bounds: boundsOf(dayPts()) || boundsOf(md.all.flatMap(a => [a.coords[0], a.coords[a.coords.length - 1]])), maxZoom: 12 }; key += '|fallback' }
     if (f.bounds) c.frame(f.bounds, f.maxZoom, key + '|' + sheetH + (wide ? 'w' : 'n'), false, camMode !== 'trip')
-  }, [cam.follow, camMode, cam.nonce, md, st, tracks, sheetH, wide, mapState.ready])
+  }, [cam.follow, camMode, cam.nonce, md, st, tracks, sheetH, wide, mapState.ready, !!fr])
   // After "Next" (and a typed time): glide to where the plan puts us at that moment.
   // Close in for a stop or a place, wider while a journey is under way.
   useEffect(() => {
@@ -352,7 +407,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE, money, setMoney, over, whole, memDays, areas, showArea }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE, money, setMoney, over, whole, memDays, areas, showArea, expenses, spent, strict, film, startFilm }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -396,18 +451,21 @@ function App() {
     if (m.type === 'shortlist') return html`<${Sheet} title="Shortlist" kicker="Ideas without a date" onClose=${close} tall=${true}><${ShortlistBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'conflicts') return html`<${Sheet} title="Edits to settle" onClose=${close}><${ConflictsBody} onClose=${close} /><//>`
     if (m.type === 'wallet') return html`<${Sheet} title="Bookings" kicker="And search" onClose=${close} tall=${true}><${WalletBody} app=${app} /><//>`
-    if (m.type === 'costs') return html`<${Sheet} title="Expenses" kicker="What we spent, and where" onClose=${close} tall=${true}><${Safe}><${CostsBody} app=${app} preset=${m.preset} /><//><//>`
+    if (m.type === 'costs' && !m.preset) return html`<${Sheet} title="Expenses" kicker="What the trip cost, and where" onClose=${close} tall=${true}><${Safe}><${ExpensesBody} app=${app} /><//><//>`
+    if (m.type === 'costs' || m.type === 'costs-own') return html`<${Sheet} title="Our own notes of expenses" kicker="Written down in the app" onClose=${close} tall=${true}><${Safe}><${CostsBody} app=${app} preset=${m.preset} /><//><//>`
     if (m.type === 'activity') return html`<${Sheet} title="From the other phone" kicker="Recent changes" onClose=${close} tall=${true}><${ActivityBody} app=${app} onClose=${close} /><//>`
     if (m.type === 'safety') return html`<${Sheet} title="If something goes wrong" kicker="Emergency and key information" onClose=${close} tall=${true}><${SafetyBody} app=${app} /><//>`
     if (m.type === 'offline') return html`<${Sheet} title="Ready for no signal" kicker="Tunnels and open sea" onClose=${close} tall=${true}><${OfflineBody} app=${app} /><//>`
     if (m.type === 'weather') return html`<${Sheet} title="Weather and daylight" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close} tall=${true}><${Safe}><${WeatherBody} app=${app} /><//><//>`
     if (m.type === 'place') return html`<${Sheet} key=${'place' + m.pid} title=${placeById(m.pid)?.n || 'Place'} kicker="Worth doing" onClose=${close} tall=${true}><${Safe}><${PlaceBody} app=${app} pid=${m.pid} date=${m.date || date} onClose=${close} /><//><//>`
-    if (m.type === 'review') return html`<${Sheet} title=${over ? 'Review' : 'The trip so far'} kicker="What we did" onClose=${close} tall=${true}><${Safe}><${ReviewBody} app=${app} /><//><//>`
+    if (m.type === 'review') return html`<${Sheet} title=${over ? 'Review' : 'The trip so far'} kicker="What we did" onClose=${close} tall=${true}><${Safe}>${over ? html`<${MemoBody} app=${app} />` : html`<${ReviewBody} app=${app} />`}<//><//>`
+    if (m.type === 'spot') { const list = m.ids.map(i => model.byId.get(i)).filter(Boolean).sort((a, b) => String(a.date || a.from || '').localeCompare(String(b.date || b.from || '')) || (a.s ?? 0) - (b.s ?? 0)); return html`<${Sheet} title="On this spot" kicker=${`${list.length} in the same place`} onClose=${close}>
+      <ul class="spotlist">${list.map(e => html`<li key=${e.id}><button onClick=${() => openEntry(e.id)}><span class=${`row-ic cat-${e.type === 'stay' ? 'stay' : e.cat || 'custom'}`}><${Icon} name=${entryIcon(e)} size=${17} /></span><span><b>${e.title}</b><small>${e.type === 'stay' ? `${fmtDate(e.from)} → ${fmtDate(e.to)}` : `${weekday(e.date, true)} ${fmtDate(e.date)}${e.s !== null ? ` · ${timeOf(e.s)}` : ''}`}</small></span><${Icon} name="right" size=${16} /></button></li>`)}</ul><//>` }
     if (m.type === 'time') return html`<${Sheet} title="Preview a time" kicker=${`${weekday(date, true)} ${fmtDate(date)}`} onClose=${close}><${TimeBody} value=${hm(curMin)} onSet=${v => { setMin(minOfDay(v)); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1, step: (c.step || 0) + 1 })); close() }} onNow=${() => { backToNow(); close() }} isToday=${isToday} /><//>`
     return null
   })()
 
-  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''} ${full ? 'full' : ''}`} style=${`--peek:${peekH}px`}>
+  return html`<div class=${`shell ${wide ? 'wide' : 'narrow'} tab-${tab} sheet-${peek ? 'peek' : sheet} ${pick ? 'picking' : ''} ${full || fr ? 'full' : ''} ${fr ? 'filming' : ''}`} style=${`--peek:${peekH}px`}>
     <div class="stage">
       <div class="map" ref=${mapEl} aria-label="Map of the planned route"></div>
       ${!mapState.ok && html`<div class="mapnote solid"><${Icon} name="map" size=${18} />${mapState.reason || 'The map is not available.'}</div>`}
@@ -451,7 +509,20 @@ function App() {
       ${pick && html`<div class="pickbar"><span><${Icon} name="pin" size=${18} />Tap the map where the place is</span><button class="btn small" onClick=${() => { const cb = pick.cb; setPick(null); cb(null) }}>Cancel</button></div>`}
     </div>
 
-    ${full && over && html`<div class="fullbar">
+    ${fr && html`<div class="film" aria-live="off">
+      <div class=${`film-cap k-${fr.seg.kind}`} key=${fr.i}>
+        ${fr.seg.kind !== 'title' && html`<p class="film-date">${weekday(fr.date, true)} ${fmtDate(fr.date)}${fr.seg.kind === 'ride' ? ` · ${timeOf(fr.T)}` : ''}</p>`}
+        <h2>${fr.seg.kind === 'ride' || fr.seg.kind === 'leg' ? html`<${Icon} name=${fr.seg.mode === 'ship' ? 'ship' : fr.seg.mode || 'train'} size=${20} />` : fr.seg.kind === 'stay' && fr.seg.sub && /night/.test(fr.seg.sub) ? html`<${Icon} name="stay" size=${20} />` : ''}${fr.seg.title}</h2>
+        ${fr.seg.sub && html`<p class="film-sub">${fr.seg.sub}${fr.seg.approx ? ' · line approximate' : ''}</p>`}
+        ${fr.seg.kind === 'stay' && fr.seg.places.length > 0 && html`<ul class="film-places">${fr.seg.places.slice(0, Math.max(1, Math.ceil(fr.k * 1.25 * fr.seg.places.length))).map(n => html`<li key=${n}>${n}</li>`)}${fr.seg.more > 0 && fr.k > 0.8 ? html`<li class="mute">and ${fr.seg.more} more</li>` : ''}</ul>`}
+      </div>
+      <div class="film-bar">
+        <button class="iconbtn" aria-label=${play.on ? 'Pause' : play.sec >= film.dur ? 'Play again' : 'Play'} onClick=${() => setPlay(p => (p.sec >= film.dur ? { sec: 0, on: true } : { ...p, on: !p.on }))}><${Icon} name=${play.on ? 'pause' : 'play'} fill=${!play.on} size=${20} /></button>
+        <input class="slider film-seek" type="range" min="0" max=${Math.round(film.dur * 10)} value=${Math.round(play.sec * 10)} onInput=${e => setPlay(p => ({ ...p, sec: +e.target.value / 10 }))} aria-label="Where in the film" style=${`--p:${(play.sec / film.dur) * 100}%`} />
+        <button class="iconbtn" aria-label="Close the film" onClick=${stopFilm}><${Icon} name="x" size=${20} /></button>
+      </div>
+    </div>`}
+    ${full && over && !fr && html`<div class="fullbar">
       <span class="fullbar-what">${whole ? S.store.tripName || 'The whole trip' : `${weekday(date, true)} ${fmtDate(date)}${S.get(`day:${date}`)?.data.title ? ` · ${S.get(`day:${date}`).data.title}` : ''}`}</span>
       <button class="btn small ghost" onClick=${() => setFull(false)} aria-label="Leave the full-size map"><${Icon} name="collapse" size=${16} /></button>
     </div>`}
@@ -480,10 +551,8 @@ function App() {
         <button class="btn small nextbtn" onClick=${stepNext} aria-label="Go to the next step of the plan">Next<${Icon} name="right" size=${16} /></button></div>`}
       <div class="panel-scroll" key=${panelTab}>
         ${panelTab === 'today' && !peek && over && html`<div class="page reviewpage">
-          ${whole
-            ? html`<header class="pagehead"><p class="kicker">${S.store.tripName || 'Trip'} · ${fmtDate(firstDay).slice(0, 5)}–${fmtDate(lastDay)}</p><h1>Review</h1></header>`
-            : html`<header class="pagehead"><p class="kicker">${weekday(date)} ${fmtDate(date)}</p><h1>${dayTitle || 'This day'}</h1></header>`}
-          <${Safe}><${ReviewBody} app=${app} only=${whole ? null : date} /><//></div>`}
+          ${!whole && html`<header class="pagehead"><p class="kicker">${weekday(date)} ${fmtDate(date)}</p><h1>${dayTitle || 'This day'}</h1></header>`}
+          <${Safe}><${MemoBody} app=${app} only=${whole ? null : date} /><//></div>`}
         ${panelTab === 'today' && !peek && !over && html`<${NowCard} app=${app} /><${Timeline} app=${app} plan=${plan} />
           <div class="btnrow wrap pad"><button class="btn" onClick=${addNew}><${Icon} name="plus" size=${18} />Add</button>
             <button class="btn ghost" onClick=${() => open({ type: 'shortlist' })}><${Icon} name="attraction" size=${18} />Shortlist and places to eat</button>

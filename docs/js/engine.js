@@ -208,11 +208,13 @@ function lastPlanned(model, T) {
  * day is over. Skipped and cancelled stay as they are. Uses the real clock,
  * never a previewed time.
  */
-export function didIt(e, now) {
+export function didIt(e, now, strict = false) {
   if (!e) return false
   if (e.status === 'done') return true
   if (e.status === 'skipped' || e.status === 'cancelled' || e.type === 'task' || e.type === 'stay') return false
   if (e.type === 'transport') return e.s !== null && now >= e.eEst
+  // Once visits have been confirmed one by one, a plan whose time has merely passed is not a visit.
+  if (strict) return false
   if (e.s !== null) return now >= e.e
   return !!e.date && now >= toMs(addDays(e.date, 1))
 }
@@ -647,12 +649,12 @@ export function mapData(model, date, T, now = T) {
       const f0 = today && j.s < d0 ? fAt(model, j, d0) : 0, f1 = today && j.e > d1 ? fAt(model, j, d1) : 1
       const m = route.line.pointAt((f0 + f1) / 2), a = route.line.pointAt(f0), b = route.line.pointAt(f1)
       const alts = [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(f0 + (f1 - f0) * k); return [q.lon, q.lat] })
-      legs.push({ entryId: j.id, mode: j.mode, label: j.line || j.vehicle || '', lon: m.lon, lat: m.lat, alts, a: [a.lon, a.lat], b: [b.lon, b.lat], today })
+      legs.push({ entryId: j.id, mode: j.mode, label: j.nick || j.line || j.vehicle || '', lon: m.lon, lat: m.lat, alts, a: [a.lon, a.lat], b: [b.lon, b.lat], today })
       // ...and a badge of its own for the longer stretch that belongs to another day
       const [g0, g1] = f0 > 1 - f1 ? [0, f0] : [f1, 1]
       if (today && g1 - g0 > 0.08) {
         const gm = route.line.pointAt((g0 + g1) / 2), ga = route.line.pointAt(g0), gb = route.line.pointAt(g1)
-        legs.push({ entryId: j.id, mode: j.mode, label: j.line || j.vehicle || '', lon: gm.lon, lat: gm.lat, alts: [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(g0 + (g1 - g0) * k); return [q.lon, q.lat] }), a: [ga.lon, ga.lat], b: [gb.lon, gb.lat], today: false })
+        legs.push({ entryId: j.id, mode: j.mode, label: j.nick || j.line || j.vehicle || '', lon: gm.lon, lat: gm.lat, alts: [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(g0 + (g1 - g0) * k); return [q.lon, q.lat] }), a: [ga.lon, ga.lat], b: [gb.lon, gb.lat], today: false })
       }
     }
   }
@@ -702,6 +704,7 @@ export function areasOf(model, now = Infinity) {
   }
   const span = (a, d0, d1) => { if (!d0) return; if (!a.first || d0 < a.first) a.first = d0; const e = d1 || d0; if (!a.last || e > a.last) a.last = e }
   const js = [...model.journeys].sort((x, y) => x.s - y.s)
+  const calls = [], trips = new Map() // port calls, and excursions by the id of their plan item
   js.forEach((j, i) => {
     const a0 = lonLat(j.stops[0]), a1 = lonLat(j.stops[j.stops.length - 1])
     if (a0) { const a = at(a0, j.from?.name || j.stops[0].name, 3); if (i === 0) { a.home = true; a.base = a.base || a0 } span(a, dateOf(j.s)); if (j.s <= now) a.been = true }
@@ -721,24 +724,33 @@ export function areasOf(model, now = Infinity) {
       const a = at(ll, st.name, 3)
       a.base = a.base || ll
       a.mins += Math.max(0, Math.round((st.depMs - st.arrMs) / 60000)); span(a, dateOf(st.arrMs), dateOf(st.depMs))
+      calls.push({ area: a, from: st.arrMs, to: st.depMs })
       if (st.arrMs <= now) a.been = true
     }
   })
-  for (const e of model.entries) {
+  for (const e of [...model.entries].sort((x, y) => (y.away ? 1 : 0) - (x.away ? 1 : 0))) {
     const ll = lonLat(e.place)
-    if (!ll || e.status === 'cancelled' || e.status === 'skipped') continue
+    if (!ll || e.status === 'cancelled' || e.status === 'skipped' || e.hidden) continue
     if (e.type === 'stay' && e.from && e.to) {
       const a = at(ll, e.place.name || e.title, 1)
       a.nights += Math.max(0, Math.round((toMs(e.to) - toMs(e.from)) / 86400000)); a.base = ll; a.stay = e.id
       span(a, e.from, e.to)
       if (toMs(e.from) <= now) a.been = true
     } else if (e.type === 'visit' && e.date && !e.onboard && !e.onboardOf) {
-      const lone = !out.some(x => x.pts.some(p => haversine(p, ll) < R))
-      const a = at(ll, e.place.name || e.title, 1)
+      const host = e.partOf ? trips.get(e.partOf) : null
+      const lone = !host && (e.away || !out.some(x => x.pts.some(p => haversine(p, ll) < R)))
+      // An excursion is a place of its own, named by what it was; what was part of it joins it.
+      const a = host || (e.away ? (() => { const n = { name: e.areaName || e.place.name || e.title, rank: 9, pts: [ll], nights: 0, mins: 0, count: 0, first: null, last: null, been: false, home: false, base: ll }; out.push(n); return n })() : at(ll, e.place.name || e.title, 1))
+      if (host) host.pts.push(ll)
+      if (e.away) {
+        trips.set(e.id, a)
+        // its hours are not counted a second time in the port it left from
+        if (e.s !== null && e.s !== undefined) for (const c of calls) if (e.s >= c.from && e.e <= c.to) c.area.mins = Math.max(0, c.area.mins - Math.round((e.e - e.s) / 60000))
+      }
       if (lone && e.s !== null && e.s !== undefined) a.mins += e.dur || Math.round((e.e - e.s) / 60000) || 0
       a.base = a.base || ll
       span(a, e.date)
-      const did = e.did === true || e.status === 'done' || (e.e ?? toMs(addDays(e.date, 1))) <= now
+      const did = e.did !== undefined ? e.did === true : e.status === 'done' || (e.e ?? toMs(addDays(e.date, 1))) <= now
       if (did) { a.count++; a.been = true }
     }
   }
@@ -825,3 +837,33 @@ export function focusFor(model, st, date) {
 }
 
 export { endPlace, boardInfo, hasCoords }
+
+/**
+ * The trip as it was, day by day, for looking back. Each day holds:
+ *   rides   the journeys under way that day (a voyage of several days is there on each of
+ *           them), with what part of it the day saw and the hours ashore
+ *   visits  what we did: timed ones by the clock, then the rest in their saved order.
+ *           Something that was part of another (a lunch on an excursion) sits inside it.
+ *   nights  where we slept that night: a stay, or a journey that ran past midnight
+ * Only what is confirmed (`e.did`) and not hidden is told.
+ */
+export function storyDays(model, days) {
+  const told = e => !e.hidden && e.status !== 'cancelled' && e.status !== 'skipped'
+  return days.map(d => {
+    const d0 = toMs(d), d1 = toMs(addDays(d, 1))
+    const rides = model.journeys.filter(j => told(j) && j.s < d1 && j.e > d0).map(j => {
+      const starts = j.s >= d0, ends = j.e <= d1
+      const ashore = j.stops.slice(1, -1).filter(s => s.shore && s.arrMs >= d0 && s.arrMs < d1).map(s => ({ name: s.name, from: timeOf(s.arrMs), to: timeOf(s.depMs) }))
+      return { e: j, at: starts ? j.s : d0, starts, ends, ashore, when: starts && ends ? `${timeOf(j.s)}–${timeOf(j.e)}` : starts ? `leaves ${timeOf(j.s)}` : ends ? `arrives ${timeOf(j.e)}` : 'on board all day' }
+    }).sort((a, b) => a.at - b.at)
+    const all = model.entries.filter(e => e.type === 'visit' && e.date === d && told(e) && e.did)
+    const ids = new Set(all.map(e => e.id)), inside = new Map()
+    for (const e of all) if (e.partOf && ids.has(e.partOf)) inside.set(e.partOf, [...(inside.get(e.partOf) || []), e])
+    const visits = all.filter(e => !(e.partOf && ids.has(e.partOf))).sort((a, b) => (a.s === null) - (b.s === null) || (a.s ?? 0) - (b.s ?? 0) || (a.sort ?? 0) - (b.sort ?? 0))
+    const nights = [
+      ...model.entries.filter(e => e.type === 'stay' && told(e) && e.from <= d && d < e.to).map(e => ({ e, aboard: false })),
+      ...model.journeys.filter(j => told(j) && j.s < d1 && j.e > d1).map(j => ({ e: j, aboard: true })),
+    ]
+    return { d, rides, visits, inside, nights }
+  })
+}

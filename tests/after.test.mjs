@@ -68,3 +68,115 @@ test('sums per place ignore what has no place, or a place that is gone', () => {
   const out = spentByEntry([{ ref: 'mus', amount: 120 }, { ref: 'mus', amount: '80.5' }, { ref: 'nowhere', amount: 50 }, { amount: 30 }, { ref: 'lun', amount: 200 }], m.byId)
   assert.deepEqual(out, { mus: { sum: 200.5, n: 2 }, lun: { sum: 200, n: 1 } })
 })
+
+import { mergeExpenses, spentOn, arrangeExpenses } from '../docs/js/logic.js'
+test('one list of expenses: ours and the sealed ones, each counted once and on the right day', () => {
+  const m = build(after)
+  const own = [{ id: 'x1', title: 'Museum tickets', amount: 120, date: '2031-05-02', ref: 'mus' }, { id: 'x2', title: 'Snacks', amount: 45.5, date: '2031-05-02' }]
+  const sealed = [
+    { id: 'd1', title: 'Train out', amount: 600, date: '2031-03-01', refs: ['j1'], cat: 'Transport', city: 'Bvik' },
+    { id: 'd2', title: 'Boat museum', amount: 120, date: '2031-05-02', refs: ['mus'], cat: 'Museums', city: 'Bvik' },      // the same as x1: listed once
+    { id: 'd3', title: 'Day pass', amount: 100, date: '2031-05-03', refs: ['j2', 'j3'], cat: 'Transport', city: 'Cnes' },
+    { id: 'd4', title: 'Lunch', amount: 250, date: '2031-05-02', refs: [], cat: 'Food and drink', city: 'Bvik' },           // no place named: found by its name
+    { id: 'd5', title: 'Kiosk', amount: 30, date: '2031-05-02', refs: ['gone-item'], cat: 'Groceries', city: 'Bvik' },
+  ]
+  const all = mergeExpenses(own, sealed, m.entries, m.byId), by = id => all.find(x => x.id === id)
+  assert.deepEqual(all.map(x => x.id), ['x1', 'x2', 'd1', 'd3', 'd4', 'd5'])
+  assert.equal(by('d1').day, '2031-05-01'); assert.equal(by('d1').early, true, 'a ticket paid ahead counts for the day of the journey')
+  assert.deepEqual(by('d4').refs, ['lun']); assert.equal(by('d4').guessed, true)
+  assert.deepEqual(by('d5').refs, [], 'a place that is not in the plan is not a place'); assert.equal(by('x2').refs.length, 0)
+  const { sums, covered } = spentOn(all)
+  assert.equal(sums.j2.sum, 100); assert.equal(sums.j3, undefined, 'one pass for two rides is counted once'); assert.equal(covered.j3[0].id, 'd3')
+  assert.equal(Math.round(all.reduce((n, x) => n + x.amount, 0) * 100) / 100, 1145.5)
+  assert.deepEqual(arrangeExpenses(all, { cat: 'Transport' }, 'high').map(x => x.id), ['d1', 'd3'])
+  assert.deepEqual(arrangeExpenses(all, { place: 'without' }).map(x => x.id), ['d5', 'x2'])
+  assert.deepEqual(arrangeExpenses(all, { city: 'Cnes' }).map(x => x.id), ['d3'])
+  assert.deepEqual(arrangeExpenses(all, { q: 'lunch' }).map(x => x.id), ['d4'])
+  assert.deepEqual(arrangeExpenses(all, {}, 'low').map(x => x.amount).slice(0, 2), [30, 45.5])
+})
+
+test('after the trip only confirmed visits are visits, once any have been confirmed', () => {
+  const m = buildModel(docs)
+  const mus = m.byId.get('mus'), hut = m.byId.get('hut'), j1 = m.byId.get('j1')
+  assert.equal(didIt(hut, after), true); assert.equal(didIt(hut, after, true), false, 'its time has passed, but nobody said we went')
+  assert.equal(didIt({ ...mus, status: 'done' }, after, true), true); assert.equal(didIt(j1, after, true), true, 'a journey needs no confirming')
+})
+
+test('an excursion from a port is a place of its own, and its hours are not counted twice', () => {
+  const P = { name: 'Port', lat: 62, lon: 6 }, far = { name: 'Farm', lat: 62.2, lon: 6.5 }
+  const d = [
+    { id: 's', kind: 'entry', data: { type: 'transport', mode: 'ship', title: 'North', dep: '2031-06-01T20:00', arr: '2031-06-03T08:00', from: { name: 'South', lat: 60, lon: 5 }, to: { name: 'North', lat: 64, lon: 10 },
+      stops: [{ name: 'South', lat: 60, lon: 5, dep: '2031-06-01T20:00' }, { ...P, arr: '2031-06-02T09:00', dep: '2031-06-02T19:00', shore: true }, { name: 'North', lat: 64, lon: 10, arr: '2031-06-03T08:00' }] } },
+    { id: 'tour', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: 'Fjord tour', date: '2031-06-02', start: '10:00', dur: 360, status: 'done', place: { name: 'Village', lat: 62.21, lon: 6.48 } } },
+    { id: 'meal', kind: 'entry', data: { type: 'visit', cat: 'meal', title: 'Lunch at the farm', date: '2031-06-02', status: 'done', place: far } },
+  ].map(x => ({ ...x, rev: 1 }))
+  const now = toMs('2031-06-05T10:00'), m = buildModel(d)
+  for (const e of m.entries) e.did = didIt(e, now, true)
+  m.byId.get('tour').away = true; m.byId.get('tour').areaName = 'The fjord'; m.byId.get('meal').partOf = 'tour'
+  const areas = areasOf(m, now), port = areas.find(a => a.name === 'Port'), fjord = areas.find(a => a.name === 'The fjord')
+  assert.equal(fjord.mins, 360); assert.equal(fjord.count, 2, 'the tour and the lunch that was part of it')
+  assert.equal(port.mins, 600 - 360, 'ten hours in port, six of them away on the tour')
+  assert.equal(areas.some(a => a.name === 'Farm' || a.name === 'Lunch at the farm'), false, 'the farm is not a town of its own')
+})
+
+import { buildFilm, frameAt, zoomFor } from '../docs/js/film.js'
+test('the film: rides in order, each town once in full, the route home, all from the plan', () => {
+  const m = build(after)
+  m.byId.get('mus').status = 'done'; for (const e of m.entries) e.did = didIt(e, after)
+  const film = buildFilm(m, { name: 'Our trip', dates: '01.05–03.05.2031' })
+  const kinds = film.segs.map(s => `${s.kind}:${s.title}`)
+  assert.deepEqual(kinds, ['title:Our trip', 'ride:Aby → Bvik', 'stay:Bvik', 'ride:Bvik → Cnes', 'stay:Cnes', 'ride:Cnes → Aby', 'title:Our trip'])
+  const bvik = film.segs[2]
+  assert.equal(bvik.sub, '2 nights'); assert.deepEqual(bvik.places, ['Boat museum'], 'what we did there, not what was far away or skipped')
+  assert.ok(film.dur > 15 && film.dur < 40, `a short film: ${film.dur.toFixed(1)} s`)
+  assert.ok(film.segs.every((s, i) => i === 0 || Math.abs(s.at - (film.segs[i - 1].at + film.segs[i - 1].dur)) < 1e-9), 'scenes follow one another without a gap')
+  const mid = frameAt(film, film.segs[1].at + film.segs[1].dur / 2)
+  assert.equal(mid.seg.kind, 'ride'); assert.equal(mid.date, '2031-05-01'); assert.ok(mid.T > m.byId.get('j1').s && mid.T < m.byId.get('j1').e, 'the clock of the plan runs with the ride')
+  assert.equal(frameAt(film, 0).seg.kind, 'title'); assert.equal(frameAt(film, 9999).seg.end, true)
+  assert.ok(zoomFor(500) < zoomFor(40) && zoomFor(5) <= 10.5 && zoomFor(5000) >= 5.2)
+})
+
+test('the film follows an excursion leg by leg along its own lines', () => {
+  const P = { name: 'Port', lat: 62, lon: 6 }
+  const d = [
+    { id: 's', kind: 'entry', data: { type: 'transport', mode: 'ship', title: 'North', dep: '2031-06-01T20:00', arr: '2031-06-03T08:00', from: { name: 'South', lat: 60, lon: 5 }, to: { name: 'North', lat: 64, lon: 10 },
+      stops: [{ name: 'South', lat: 60, lon: 5, dep: '2031-06-01T20:00' }, { ...P, arr: '2031-06-02T09:00', dep: '2031-06-02T19:00', shore: true }, { name: 'North', lat: 64, lon: 10, arr: '2031-06-03T08:00' }] } },
+    { id: 'tour', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: 'Fjord tour', date: '2031-06-02', start: '10:00', dur: 360, status: 'done', place: { name: 'Village', lat: 62.21, lon: 6.48 } } },
+    { id: 'meal', kind: 'entry', data: { type: 'visit', cat: 'meal', title: 'Lunch at the farm', date: '2031-06-02', status: 'done', place: { name: 'Farm', lat: 62.2, lon: 6.4 } } },
+  ].map(x => ({ ...x, rev: 1 }))
+  const now = toMs('2031-06-05T10:00'), m = buildModel(d)
+  for (const e of m.entries) e.did = didIt(e, now, true)
+  const tour = m.byId.get('tour'); tour.away = true; m.byId.get('meal').partOf = 'tour'
+  tour.legs = [{ mode: 'boat', name: 'The boat', from: 'Port', to: 'Village', line: [[6, 62], [6.3, 62.1], [6.48, 62.21]], approx: true }, { stop: 'meal', name: 'Lunch at the farm' }, { mode: 'boat', name: 'The boat', from: 'Village', to: 'Port', line: [[6.48, 62.21], [6.3, 62.1], [6, 62]], approx: true }]
+  const film = buildFilm(m, { name: 'T' })
+  assert.deepEqual(film.segs.map(s => s.kind), ['title', 'ride', 'stay', 'leg', 'pause', 'leg', 'ride', 'stay', 'title'], 'the voyage stops in port, the excursion runs, the voyage goes on')
+  const leg = film.segs[3], f = frameAt(film, leg.at + leg.dur * 0.999)
+  assert.ok(Math.abs(f.pos.lon - 6.48) < 0.01 && f.pos.mode === 'boat', 'the marker rides the excursion’s own line'); assert.equal(leg.approx, true)
+  assert.deepEqual(film.segs[4].ll, [6.4, 62.2], 'the stop is where the farm is')
+  assert.equal(film.segs[2].title, 'Port'); assert.deepEqual(film.segs[2].places, [], 'the excursion is not listed as a place in the port')
+})
+
+import { storyDays } from '../docs/js/engine.js'
+test('the story of the trip: every day of a voyage, nights, and only what we did', () => {
+  const d = [
+    { id: 's', kind: 'entry', data: { type: 'transport', mode: 'ship', title: 'North', dep: '2031-06-01T20:00', arr: '2031-06-03T08:00', from: { name: 'South', lat: 60, lon: 5 }, to: { name: 'North', lat: 64, lon: 10 },
+      stops: [{ name: 'South', lat: 60, lon: 5, dep: '2031-06-01T20:00' }, { name: 'Port', lat: 62, lon: 6, arr: '2031-06-02T09:00', dep: '2031-06-02T19:00', shore: true }, { name: 'North', lat: 64, lon: 10, arr: '2031-06-03T08:00' }] } },
+    { id: 'inn', kind: 'entry', data: { type: 'stay', title: 'The inn', from: '2031-06-03', to: '2031-06-04', place: { name: 'The inn', lat: 64, lon: 10 } } },
+    { id: 'tour', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: 'Fjord tour', date: '2031-06-02', start: '10:00', dur: 360, status: 'done' } },
+    { id: 'meal', kind: 'entry', data: { type: 'visit', cat: 'meal', title: 'Lunch at the farm', date: '2031-06-02', status: 'done' } },
+    { id: 'shop', kind: 'entry', data: { type: 'visit', cat: 'shopping', title: 'Souvenirs', date: '2031-06-02', status: 'done', sort: 5 } },
+    { id: 'din', kind: 'entry', data: { type: 'visit', cat: 'meal', title: 'Dinner on board', date: '2031-06-01', status: 'done', onboard: true } },
+    { id: 'idea', kind: 'entry', data: { type: 'visit', cat: 'attraction', title: 'The viewpoint', date: '2031-06-02' } },
+    { id: 'hid', kind: 'entry', data: { type: 'visit', cat: 'cafe', title: 'A café', date: '2031-06-02', status: 'done', hidden: true } },
+  ].map(x => ({ ...x, rev: 1 }))
+  const now = toMs('2031-06-10T10:00'), m = buildModel(d)
+  for (const e of m.entries) e.did = didIt(e, now, true)
+  m.byId.get('meal').partOf = 'tour'
+  const [a, b, c] = storyDays(m, ['2031-06-01', '2031-06-02', '2031-06-03'])
+  assert.equal(a.rides[0].when, 'leaves 20:00'); assert.equal(b.rides[0].when, 'on board all day'); assert.equal(c.rides[0].when, 'arrives 08:00', 'the voyage is there on each of its days')
+  assert.deepEqual(b.rides[0].ashore, [{ name: 'Port', from: '09:00', to: '19:00' }])
+  assert.deepEqual(a.nights.map(n => [n.e.id, n.aboard]), [['s', true]]); assert.deepEqual(b.nights.map(n => n.e.id), ['s']); assert.deepEqual(c.nights.map(n => [n.e.id, n.aboard]), [['inn', false]])
+  assert.deepEqual(a.visits.map(e => e.id), ['din'], 'a meal on board is told too')
+  assert.deepEqual(b.visits.map(e => e.id), ['tour', 'shop'], 'timed first; not the plan nobody confirmed, not what was hidden')
+  assert.deepEqual(b.inside.get('tour').map(e => e.id), ['meal'], 'the lunch sits inside the tour it was part of')
+})
