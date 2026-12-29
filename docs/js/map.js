@@ -149,6 +149,7 @@ export class MapController {
     map.addLayer({ id: 'wr-track-casing', type: 'line', source: 'wr-track', layout: round, paint: { 'line-color': C.paper, 'line-width': w(5.6, 8.6), 'line-opacity': 0.92 } })
     map.addLayer({ id: 'wr-track', type: 'line', source: 'wr-track', layout: round, filter: ['==', ['get', 'planned'], true], paint: { 'line-color': modeColor, 'line-width': w(3.4, 5.4) } })
     map.addLayer({ id: 'wr-track-offer', type: 'line', source: 'wr-track', layout: { 'line-join': 'round' }, filter: ['!=', ['get', 'planned'], true], paint: { 'line-color': modeColor, 'line-width': w(2.8, 4.4), 'line-dasharray': [2, 1.4] } })
+    map.addLayer({ id: 'wr-all-arrows', type: 'symbol', source: 'wr-all', filter: ['!=', ['get', 'today'], true], layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 4, 46, 8, 90, 12, 150], 'icon-image': 'wr-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.46, 9, 0.62, 12, 0.74], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' }, paint: { 'icon-opacity': 0.95 } })
     // the selected day: bold, with a yellow glow on what is being travelled now
     map.addLayer({ id: 'wr-day-glow', type: 'line', source: 'wr-day', layout: round, filter: st('current'), paint: { 'line-color': C.now, 'line-width': w(15, 22), 'line-opacity': 0.75, 'line-blur': 3, 'line-offset': off } })
     map.addLayer({ id: 'wr-day-casing', type: 'line', source: 'wr-day', layout: round, filter: notWalk, paint: { 'line-color': C.paper, 'line-width': w(9.5, 13), 'line-offset': off } })
@@ -247,19 +248,21 @@ export class MapController {
       m.getElement().setAttribute('aria-label', `${h.name}, ${h.kind === 'bed' ? (h.ahead ? 'we will stay here, ' : 'we stayed here, ') : h.kind === 'been' ? 'we spent time here, ' : ''}${h.sub}. Zoom in.`)
       const dx = h.here ? 22 : h.kind ? -12 : -8
       m.setLngLat([h.lon, h.lat]).setOffset([dx, 0]).addTo(this.map)
-      return { marker: m, el: m.getElement(), lon: h.lon, lat: h.lat, here: h.here, off: dx, prio: h.here ? 0 : h.today ? 1 : h.kind === 'bed' ? 1.6 : h.minor ? 6 : h.kind ? 1.9 : 2, w: Math.max(h.name.length * 8.6, h.sub.length * 6.2) + (h.kind ? 42 : 34), hgt: 38, minZoom: h.minor ? (h.today ? 6.6 : 7.4) : 0 }
+      return { marker: m, el: m.getElement(), lon: h.lon, lat: h.lat, here: h.here, off: dx, hub: true, pin: h.here ? 44 : h.kind ? 24 : h.minor ? 11 : 17, prio: h.here ? 0 : h.today ? 1 : h.kind === 'bed' ? 1.6 : h.minor ? 6 : h.kind ? 1.9 : 2, w: Math.max(h.name.length * 8.6, h.sub.length * 6.2) + (h.kind ? 42 : 34), hgt: 38, minZoom: h.minor ? (h.today ? 6.6 : 7.4) : 0 }
     })
   }
   /** One badge per journey: what kind of transport, and which line or ship. */
   _legs(md) {
-    const sig = md.legs.map(l => `${l.entryId}|${l.label}|${l.today}|${l.lon.toFixed(3)}`).join('#')
+    const sig = md.legs.map(l => `${l.entryId}|${l.label}|${l.today}|${l.nights || 0}|${l.lon.toFixed(3)}`).join('#')
     if (sig === this.sig.legs) return
     this.sig.legs = sig
     for (const l of this.legs) l.marker.remove()
     this.legs = md.legs.map(l => {
-      const m = this._marker(`${iconSvg(M[l.mode] ? l.mode : 'train', 15)}<b>${esc(l.label)}</b>`, `wr-leg mode-${l.mode} ${l.today ? 'today' : ''}`, 'center', () => this.h.onEntry?.(l.entryId))
+      // nights slept on board are shown on the journey itself, as a bed is on a town
+      const beds = l.nights ? `<i>${iconSvg('stay', 12)}${l.nights} night${l.nights === 1 ? '' : 's'}</i>` : ''
+      const m = this._marker(`${iconSvg(M[l.mode] ? l.mode : 'train', 15)}<b>${esc(l.label)}</b>${beds}`, `wr-leg mode-${l.mode} ${l.today ? 'today' : ''}`, 'center', () => this.h.onEntry?.(l.entryId))
       m.setLngLat([l.lon, l.lat]).addTo(this.map)
-      return { marker: m, el: m.getElement(), lon: l.lon, lat: l.lat, alts: l.alts || [[l.lon, l.lat]], a: l.a, b: l.b, prio: l.today ? 3 : 4, w: l.label.length * 7.4 + 40, hgt: 28, minZoom: 0, leg: true }
+      return { marker: m, el: m.getElement(), lon: l.lon, lat: l.lat, alts: l.alts || [[l.lon, l.lat]], a: l.a, b: l.b, prio: l.today ? 3 : 4, w: l.label.length * 7.4 + 40 + (l.nights ? 74 : 0), hgt: 28, minZoom: 0, leg: true }
     })
   }
   _labels(md, st) {
@@ -401,6 +404,9 @@ export class MapController {
     if (me) placed.push([me.x - 24, me.y - 24, me.x + 24, me.y + 24])
     for (const v of this.places.values()) { if (v.marker.getElement().offsetParent === null) continue; const q = this.map.project(v.marker.getLngLat()); placed.push([q.x - 10, q.y - 12, q.x + 10, q.y + 12]) } // a pin that is not shown takes no room
     const hits = box => placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])
+    // where the routes run on the screen, thinned: labels of towns keep off them
+    const route = []
+    for (const a of (this.last && this.last.md && this.last.md.all) || []) { const n = a.coords.length, step = Math.max(1, Math.ceil(n / 160)); for (let i = 0; i < n; i += step) { const q = this.map.project(a.coords[i]); if (q.x > -20 && q.y > -20 && q.x < W + 20 && q.y < H + 20) route.push([q.x, q.y]) } }
     const edge = W - Math.max(12, this.pad.right - 14)
     for (const l of all.sort((a, b) => a.prio - b.prio)) {
       if (l.leg) {
@@ -418,12 +424,45 @@ export class MapController {
         continue
       }
       const p = this.map.project([l.lon, l.lat])
-      const hub = !l.dx
-      // a city name flips to the left of its dot when it would run off the right side
-      const flip = hub && p.x + l.w > edge
-      if (hub && l.flip !== flip) { l.flip = flip; l.el.classList.toggle('flip', flip); l.marker.setOffset([flip ? -(l.el.offsetWidth - 9) - (l.here ? 30 : 0) : (l.off ?? (l.here ? 22 : -8)), 0]) }
-      const box = flip ? [p.x - l.w, p.y - l.hgt / 2, p.x + 10, p.y + l.hgt / 2] : [p.x - 8 + (l.dx || 0), p.y - l.hgt / 2, p.x + l.w + (l.dx || 0), p.y + l.hgt / 2]
-      let hide = z < l.minZoom || p.x < -60 || p.y < -40 || p.x > W + 60 || p.y > H + 40
+      const off = z < l.minZoom || p.x < -60 || p.y < -40 || p.x > W + 60 || p.y > H + 40
+      if (l.hub) {
+        // A town's name goes where it covers the least of the route: right of its dot, left,
+        // below or above. Covering another label is out; running off the map costs a lot.
+        const txt = l.el.querySelector('.txt')
+        if (!off && txt && txt.offsetWidth) { l.tw = txt.offsetWidth; l.th = txt.offsetHeight }
+        const tw = l.tw || l.w - 30, th = l.th || 34, r = l.pin / 2, g = 5
+        const cands = [
+          ['r', [p.x + r + g, p.y - th / 2, p.x + r + g + tw, p.y + th / 2], 0],
+          ['l', [p.x - r - g - tw, p.y - th / 2, p.x - r - g, p.y + th / 2], 0.6],
+        ]
+        // below or above, the name may slide sideways to stay on the map
+        const x0 = Math.max(6, Math.min(W - 6 - tw, p.x - tw / 2)), slide = x0 - (p.x - tw / 2)
+        cands.push(['b', [x0, p.y + r + 3, x0 + tw, p.y + r + 3 + th], 1.2], ['a', [x0, p.y - r - 3 - th, x0 + tw, p.y - r - 3], 1.2])
+        let best = null
+        for (const [pos, box, pref] of cands) {
+          let cost = pref + (hits(box) ? 1000 : 0) + (box[0] < 4 || box[2] > W - 4 || box[1] < this.pad.top - 34 || box[3] > H - this.pad.bottom + 34 ? 400 : 0) + (box[2] > edge ? 8 : 0)
+          let on = 0
+          for (const q of route) if (q[0] > box[0] - 3 && q[0] < box[2] + 3 && q[1] > box[1] - 3 && q[1] < box[3] + 3) on++
+          cost += Math.min(60, on * 2.5) // a name half off the map is worse than a name on the line
+          if (!best || cost < best.cost) best = { pos, box, cost }
+        }
+        const hide = off || (best.cost >= 1000 && l.prio > 0)
+        l.el.classList.toggle('hid', hide)
+        if (hide) continue
+        const sl = best.pos === 'a' || best.pos === 'b' ? Math.round(slide) : 0
+        if (l.pos !== best.pos || l.posW !== tw || l.sl !== sl) {
+          l.pos = best.pos; l.posW = tw; l.sl = sl
+          if (txt) txt.style.transform = sl ? `translateX(${sl}px)` : ''
+          for (const k of ['r', 'l', 'a', 'b']) l.el.classList.toggle(`pos-${k}`, k === best.pos)
+          const ew = l.el.offsetWidth, eh = l.el.offsetHeight, shown = l.here ? 0 : l.pin // where we are, the marker itself stands in for the dot
+          l.marker.setOffset(best.pos === 'r' ? [l.here ? r + 2 : -shown / 2, 0] : best.pos === 'l' ? [l.here ? -ew - r - 2 : -(ew - shown / 2), 0] : best.pos === 'b' ? [-ew / 2, l.here ? r + eh / 2 : eh / 2 - shown / 2] : [-ew / 2, l.here ? -(r + eh / 2) : -(eh / 2 - shown / 2)])
+        }
+        placed.push(best.box)
+        placed.push([p.x - r, p.y - r, p.x + r, p.y + r])
+        continue
+      }
+      const box = [p.x - 8 + (l.dx || 0), p.y - l.hgt / 2, p.x + l.w + (l.dx || 0), p.y + l.hgt / 2]
+      let hide = off
       if (!hide && hits(box)) hide = l.prio > 0
       l.el.classList.toggle('hid', hide)
       if (!hide) placed.push(box)

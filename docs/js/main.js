@@ -16,7 +16,7 @@ import { pathBetween, onPaths, walkMin, fmtMetres, WALK_MIN, WALK_MAX } from './
 import { haversine } from './geo.js'
 
 /** The release this code belongs to; the same name as in sw.js (a test keeps them together). */
-export const RELEASE = 'r18'
+export const RELEASE = 'r19'
 import { PlaceBody, ReviewBody, placeIcon } from './views-places.js'
 import { Icon, Sheet, TimeInput, entryIcon, modeWord } from './ui.js'
 import { NowCard, Timeline, DirectionsBody } from './views-today.js'
@@ -146,7 +146,7 @@ function App() {
   const over = !!model.tripEnd && now >= model.tripEnd
   const firstDay = model.tripStart ? dateOf(model.tripStart) : today, lastDay = model.tripEnd ? dateOf(model.tripEnd) : today
   // The trip as a short film: scenes worked out from the plan and drawn live on the map (see film.js).
-  const film = useMemo(() => { try { return over ? buildFilm(model, { name: S.store.tripName || 'The trip', dates: `${fmtDate(firstDay).slice(0, 5)}–${fmtDate(lastDay)}` }) : null } catch { return null } }, [model, pv, strict, over])
+  const film = useMemo(() => { try { return over ? buildFilm(model, { name: S.store.tripName || 'The trip', dates: `${fmtDate(firstDay).slice(0, 5)}–${fmtDate(lastDay)}`, totals: `${Math.round((toMs(lastDay) - toMs(firstDay)) / 86400000) + 1} days · ${Math.round(model.journeys.reduce((n, j) => n + (+model.routes.get(j.route)?.km || 0), 0)).toLocaleString('en-GB')} km` }) : null } catch { return null } }, [model, pv, strict, over])
   const [play, setPlay] = useState(null) // { sec, on } while the film is on screen
   useEffect(() => {
     if (!play || !play.on || !film) return
@@ -364,6 +364,20 @@ function App() {
     if (d >= WALK_MIN && d <= WALK_MAX) c.frame(boundsOf([here, to]), 15.4, `goal:${to}`, true)
     else c.flyTo(to[0], to[1], 14.5)
   }
+  // The review scrolls past a day: the map looks at that day (or, back at the top, at the whole trip).
+  const peekRef = useRef(null)
+  peekRef.current = d => {
+    const c = ctl.current
+    if (!c || !whole) return
+    if (!d) { setCam(x => ({ ...x, follow: true, nonce: x.nonce + 1 })); return }
+    try {
+      const m = mapData(model, d, toMs(d), now)
+      const pts = [...m.day.flatMap(s => s.coords), ...m.places.filter(p => !p.other && model.byId.get(p.entryId)?.did).map(p => [p.lon, p.lat]), ...model.entries.filter(e => e.type === 'stay' && e.from <= d && d < e.to && e.place && e.place.lat !== null && isFinite(e.place.lat)).map(e => [e.place.lon, e.place.lat])]
+      const b = boundsOf(pts)
+      if (b) { setCam(x => ({ ...x, follow: false })); c.frame(b, 12.5, `peek:${d}`, true) }
+    } catch {}
+  }
+  const peekDay = d => peekRef.current && peekRef.current(d)
   const showArea = a => {
     setModal(null); setCam(c => ({ ...c, follow: false }))
     if (!wide) { setTab('map'); ctl.current?.setPadding(padFor(peekH, full)) }
@@ -407,7 +421,7 @@ function App() {
   if (!S.store.ready) return html`<div class="boot">Opening…</div>`
   if (!S.store.signedIn) return html`<${SignIn} />`
 
-  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE, money, setMoney, over, whole, memDays, areas, showArea, expenses, spent, strict, film, startFilm }
+  const app = { model, st, plan, date, today, T, tab, follow: view.follow, tripDates, base, setBase, open, close, openEntry, showOnMap, pickOnMap, goDate, stepDate, setTab, prevBagDate: addDays(date, -1), now, pv, theme, setTheme, awake, setAwake, wakeLock: !!navigator.wakeLock, release: RELEASE, money, setMoney, over, whole, memDays, areas, showArea, expenses, spent, strict, film, startFilm, peekDay }
   const status = S.saveStatus()
   const sum = summarize(st, T)
   const isToday = date === today
@@ -492,7 +506,8 @@ function App() {
       </div>`}
 
       <div class="mapctl">
-        ${!cam.follow && html`<button class="mapbtn follow" aria-label=${over ? (whole ? 'Back to the whole trip' : 'Back to this day') : 'Follow the plan'} onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} /><span class="wideonly">${over ? (whole ? 'Whole trip' : 'This day') : 'Follow plan'}</span></button>`}
+        ${over && html`<button class="mapbtn round" aria-label=${whole ? 'Reset the map to the whole trip' : 'Reset the map to this day'} onClick=${() => { ctl.current?.resetNorth(); setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 })) }}><${Icon} name="reset" size=${18} /></button>`}
+        ${!over && !cam.follow && html`<button class="mapbtn follow" aria-label="Follow the plan" onClick=${() => setCam(c => ({ ...c, follow: true, nonce: c.nonce + 1 }))}><${Icon} name="target" size=${18} /><span class="wideonly">Follow plan</span></button>`}
         ${over ? null : wide || modes ? html`<div class="seg" role="group" aria-label="Map view">
           ${[['day', 'Day'], ['leg', 'Now'], ['trip', 'Trip']].map(([id, label]) => html`<button key=${id} class=${camMode === id && cam.follow ? 'on' : ''} aria-pressed=${camMode === id && cam.follow} onClick=${() => { setModes(false); setCam(c => ({ follow: true, mode: id, nonce: c.nonce + 1 })) }}>${label}</button>`)}
         </div>` : html`<button class="mapbtn round modebtn" aria-label="Choose what the map shows: day, now or trip" aria-expanded="false" onClick=${() => setModes(true)}>${camMode === 'day' ? 'Day' : camMode === 'leg' ? 'Now' : 'Trip'}</button>`}
