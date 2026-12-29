@@ -2,9 +2,9 @@
 // others. No ratings and nothing to tick: what we did, how we travelled, where
 // we slept. Built from the plan and the sealed extras; drawings are code, not
 // photographs.
-import { html } from '../vendor/preact-htm.js'
+import { html, useEffect, useRef } from '../vendor/preact-htm.js'
 import { Icon, entryIcon } from './ui.js'
-import { fmtDate, weekday, timeOf } from './time.js'
+import { fmtDate, weekday, timeOf, dateOf } from './time.js'
 import { storyDays } from './engine.js'
 import { EXTRAS } from './places.js'
 import { nok } from './views-money.js'
@@ -39,6 +39,26 @@ export function Scene({ kind = 'farm', label = '' }) {
   </figure>`
 }
 
+/** A postmark, like the ones in a passport: one for each town we stayed in, and one for the ship. */
+export function Stamp({ name, line = '', dates = '', kind = 'bed', turn = 0, onClick }) {
+  const id = `st${Math.abs([...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7))}`
+  const top = name.toUpperCase(), size = top.length > 11 ? 10.5 : top.length > 8 ? 12 : 13.5
+  return html`<button class=${`stamp k-${kind}`} style=${`--turn:${turn}deg`} onClick=${onClick} aria-label=${`${name}${line ? `, ${line}` : ''}. Show on the map`}>
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <defs><path id=${id} d="M 18 60 A 42 42 0 0 1 102 60" /><path id=${`${id}b`} d="M 14 60 A 46 46 0 0 0 106 60" /></defs>
+      <circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="2.4" />
+      <circle cx="60" cy="60" r="50.5" fill="none" stroke="currentColor" stroke-width="0.9" stroke-dasharray="1.6 3" />
+      <circle cx="60" cy="60" r="29" fill="none" stroke="currentColor" stroke-width="1.1" />
+      <text font-size=${size} font-weight="800" letter-spacing="1.6" fill="currentColor" text-anchor="middle"><textPath href=${`#${id}`} startOffset="50%">${top}</textPath></text>
+      <text font-size="8.6" font-weight="700" letter-spacing="1.2" fill="currentColor" text-anchor="middle"><textPath href=${`#${id}b`} startOffset="50%">${dates}</textPath></text>
+      <g transform="translate(48 39)" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        ${kind === 'ship' ? html`<path d="M3 15h18l-2.5 5h-13z M6 15V9h12v6 M12 9V4" />` : kind === 'bed' ? html`<path d="M3 18V7 M3 14h18v4 M21 14v-2a3 3 0 0 0-3-3h-7v5 M6.5 11.2a1.4 1.4 0 1 0 .01 0" />` : html`<path d="M5 12.5l4.5 4.5L19 7.5" />`}
+      </g>
+      <text x="60" y="76" font-size="9.4" font-weight="800" fill="currentColor" text-anchor="middle" letter-spacing="0.6">${line.toUpperCase()}</text>
+    </svg>
+  </button>`
+}
+
 /** One line of the story: an icon, what it was, a quiet second line. A tap opens it. */
 function Line({ app, e, icon, cls = '', title, sub, tone = '' }) {
   return html`<li class=${`mline ${cls}`}>
@@ -50,12 +70,39 @@ function Line({ app, e, icon, cls = '', title, sub, tone = '' }) {
 
 export function MemoBody({ app, only = null }) {
   const { model } = app
+  const box = useRef(null)
+  // While the story is read, the map above goes to the day in view: the two tell it together.
+  useEffect(() => {
+    const root = box.current && box.current.closest('.panel-scroll')
+    if (only || !root || !app.peekDay) return
+    let last = '', t = null
+    const look = () => {
+      const top = root.getBoundingClientRect().top
+      let cur = ''
+      for (const el of box.current.querySelectorAll('.memo-day')) { const r = el.getBoundingClientRect(); if (r.top - top < root.clientHeight * 0.45) cur = el.dataset.day; else break }
+      if (root.scrollTop < 40) cur = ''
+      if (cur !== last) { last = cur; app.peekDay(cur || null) }
+    }
+    const on = () => { clearTimeout(t); t = setTimeout(look, 140) }
+    root.addEventListener('scroll', on, { passive: true })
+    return () => { clearTimeout(t); root.removeEventListener('scroll', on) }
+  }, [only])
   const days = storyDays(model, only ? [only] : app.memDays || [])
   const notes = S.all('moment')
   const km = model.journeys.reduce((n, j) => n + (+model.routes.get(j.route)?.km || 0), 0)
   const all = storyDays(model, app.memDays || [])
   const places = all.reduce((n, x) => n + x.visits.length + [...x.inside.values()].reduce((m, v) => m + v.length, 0), 0)
   const areas = (app.areas || []).filter(a => a.been && (a.nights || a.mins >= 45 || a.count))
+  const byMode = {}; for (const j of model.journeys) { const k = j.mode === 'ship' || j.mode === 'boat' ? 'sea' : j.mode; byMode[k] = (byMode[k] || 0) + (+model.routes.get(j.route)?.km || 0) }
+  const modes = Object.entries(byMode).filter(x => x[1] >= 1).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${Math.round(v).toLocaleString('en-GB')} km by ${k}`)
+  const span = (a, b) => (a === b ? dm(a) : `${dm(a)}–${dm(b)}`)
+  // the ship is a place we slept, like a town
+  const aboard = model.journeys.map(j => ({ j, nights: Math.max(0, Math.round((Date.parse(dateOf(j.e)) - Date.parse(dateOf(j.s))) / 86400000)) })).filter(x => x.nights > 0 && !x.j.hidden)
+  const shipName = j => { const m = /\b(M[SV]|M\/S)\s+\S+/.exec(String(j.vehicle || j.title || '')); return m ? m[0] : j.nick || 'On board' }
+  const stamps = [
+    ...areas.map(a => ({ at: a.first || '', name: a.name, line: a.nights ? `${a.nights} night${a.nights === 1 ? '' : 's'}` : a.spent || 'visited', dates: a.first ? span(a.first, a.last) : '', kind: a.nights ? 'bed' : 'been', go: () => app.showArea(a) })),
+    ...aboard.map(x => ({ at: `${dateOf(x.j.s)}z`, name: shipName(x.j), line: `${x.nights} night${x.nights === 1 ? '' : 's'}`, dates: span(dateOf(x.j.s), dateOf(x.j.e)), kind: 'ship', go: () => app.openEntry(x.j.id) })),
+  ].sort((a, b) => a.at.localeCompare(b.at))
   const spentDay = d => (app.money ? (app.expenses || []).filter(x => x.day === d).reduce((n, x) => n + x.amount, 0) : 0)
   const total = app.money ? (app.expenses || []).reduce((n, x) => n + x.amount, 0) : 0
   const share = async () => {
@@ -72,8 +119,11 @@ export function MemoBody({ app, only = null }) {
     try { await navigator.clipboard.writeText(t); S.showToast('Copied') } catch { S.showToast('Copying is not possible here') }
   }
   const ride = r => { const j = r.e, route = model.routes.get(j.route); return html`
-    <${Line} app=${app} e=${j} icon=${entryIcon(j)} tone=${`mode-${j.mode}`} title=${j.nick || j.title}
-      sub=${[`${j.from?.name} → ${j.to?.name}`, r.when, route && route.km && r.starts && r.ends ? `${Math.round(route.km)} km` : ''].filter(Boolean).join(' · ')} />
+    <li class=${`mticket mode-${j.mode}`}><button onClick=${() => app.openEntry(j.id)} aria-label=${`${j.nick || j.title}, ${j.from?.name} to ${j.to?.name}`}>
+      <span class="mt-stub"><${Icon} name=${entryIcon(j)} size=${20} /></span>
+      <span class="mt-main"><b>${j.nick || j.title}</b><span class="mt-way">${j.from?.name}<i></i>${j.to?.name}</span></span>
+      <span class="mt-side"><b>${r.starts ? timeOf(j.s) : r.ends ? timeOf(j.e) : '···'}</b><small>${r.starts && r.ends ? `to ${timeOf(j.e)}` : r.starts ? 'leaves' : r.ends ? 'arrives' : 'on board'}</small>${route && route.km && r.starts && r.ends ? html`<small>${Math.round(route.km)} km</small>` : ''}</span>
+    </button></li>
     ${r.ashore.map(a => html`<${Line} key=${a.name} app=${app} icon="anchor" cls="sub" title=${`Ashore in ${a.name}`} sub=${`${a.from}–${a.to}`} />`)}` }
   const visit = (e, day) => { const kids = day.inside.get(e.id) || []
     if (e.travel) return html`<${Line} app=${app} e=${e} icon=${e.travel.mode || 'bus'} tone=${`mode-${e.travel.mode || 'bus'}`} title=${`${e.travel.mode === 'bus' ? 'Bus' : 'Ride'}${e.travel.line ? ` ${e.travel.line}` : ''}`} sub=${`${e.travel.from} → ${e.travel.to}${e.s !== null ? ` · ${timeOf(e.s)}` : ''} · route not recorded`} />`
@@ -86,7 +136,7 @@ export function MemoBody({ app, only = null }) {
     ${kids.filter(k => !(e.legs || []).some(l => l.stop === k.id)).map(k => html`<${Line} key=${k.id} app=${app} e=${k} icon=${entryIcon(k)} cls="sub" title=${k.title} />`)}
     ${e.flag && html`<li class="mflag"><${Icon} name="info" size=${14} />${e.flag}</li>`}` }
   if (only && !days[0]) return html`<p class="empty">Nothing is recorded for this day.</p>`
-  return html`<div class="memo">
+  return html`<div class="memo" ref=${box}>
     ${!only && html`<header class="memo-hero">
       <p class="memo-kicker">${dm(app.memDays[0])}–${fmtDate(app.memDays[app.memDays.length - 1])}</p>
       <h1>${S.store.tripName || 'Our trip'}</h1>
@@ -98,13 +148,13 @@ export function MemoBody({ app, only = null }) {
         ${total > 0 && html`<li><b>${Math.round(total).toLocaleString('en-GB')}</b> NOK</li>`}
       </ul>
       ${app.film && app.film.segs.length > 2 && html`<button class="btn primary wide memo-play" onClick=${app.startFilm}><${Icon} name="play" fill=${true} size=${18} />Play the trip · ${Math.round(app.film.dur / 5) * 5} seconds</button>`}
-      ${areas.length > 0 && html`<ul class="memo-towns">${areas.map(a => html`<li key=${a.name}><button onClick=${() => app.showArea(a)} aria-label=${`${a.name}: show on the map`}>
-        <span class=${`ra-ic ${a.nights ? 'bed' : ''}`}><${Icon} name=${a.nights ? 'stay' : 'check'} size=${14} /></span><b>${a.name}</b>${a.spent ? html`<small>${a.spent}</small>` : ''}</button></li>`)}</ul>`}
+      ${modes.length > 0 && html`<p class="memo-modes">${modes.join(' · ')}</p>`}
     </header>`}
+    ${!only && stamps.length > 0 && html`<section class="memo-stamps" aria-label="Where we stayed and spent time">${stamps.map((x, i) => html`<${Stamp} key=${x.name + x.at} name=${x.name} line=${x.line} dates=${x.dates} kind=${x.kind} turn=${[-7, 5, -3, 8, -6, 4, -9, 6][i % 8]} onClick=${x.go} />`)}</section>`}
     ${days.map((day, i) => { const title = S.get(`day:${day.d}`)?.data.title, n = (app.memDays || []).indexOf(day.d) + 1, dn = notes.filter(m => m.data.date === day.d), flags = EXTRAS.days[day.d]?.flags || [], sp = spentDay(day.d)
       const empty = !day.rides.length && !day.visits.length && !day.nights.length
-      return html`<section key=${day.d} class="memo-day">
-        ${!only && html`<header><span class="memo-n">Day ${n}</span><div><h2>${title || longDay(day.d)}</h2><p>${longDay(day.d)}</p></div>
+      return html`<section key=${day.d} class="memo-day" data-day=${day.d}>
+        ${!only && html`<header><span class="memo-n"><small>Day</small>${n}</span><div><h2>${title || longDay(day.d)}</h2><p>${longDay(day.d)}</p></div>
           <button class="iconbtn quiet" aria-label=${`Show ${fmtDate(day.d)} on the map`} onClick=${() => app.goDate(day.d)}><${Icon} name="map" size=${18} /></button></header>`}
         ${empty && html`<p class="mute">Nothing is recorded for this day.</p>`}
         <ul class="mlines">

@@ -1079,3 +1079,37 @@ button.c-sel { font: inherit; font-size: 0.8rem; font-weight: 650; cursor: point
 .ka-main { flex: 1; min-width: 0; display: grid; background: none; text-align: left; padding: 4px 0; color: inherit; font: inherit; }
 .ka-main b { font-weight: 680; color: var(--ink); } .ka-main small { font-size: 0.78rem; color: var(--mute); }
 .ka-more summary { cursor: pointer; padding: 8px 0; color: var(--ink-2); font-weight: 650; }
+
+/* ── town names keep off the route: right, left, below or above the dot ── */
+.wr-hub.pos-l { flex-direction: row-reverse; }
+.wr-hub.pos-b { flex-direction: column; gap: 3px; }
+.wr-hub.pos-a { flex-direction: column-reverse; gap: 3px; }
+.wr-hub.pos-a .txt, .wr-hub.pos-b .txt { text-align: center; justify-items: center; }
+.wr-leg i { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding-left: 6px; border-left: 1.5px solid oklch(100% 0 0 / 0.45); font-style: normal; font-size: 11px; font-weight: 700; white-space: nowrap; }
+
+/* ── the keepsake look: serif titles, stamps, tickets ── */
+.memo-hero h1, .memo-day h2, .film-cap h2, .reviewpage .pagehead h1 { font-family: ui-serif, 'New York', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; letter-spacing: -0.012em; }
+.memo-hero h1 { font-size: 2.3rem; font-weight: 700; }
+.memo-day h2 { font-size: 1.22rem; font-weight: 700; }
+.memo-modes { margin: 0; font-size: 0.84rem; color: oklch(88% 0.03 250); }
+.memo-stamps { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 2px; padding: 2px 0; }
+.stamp { width: 31%; max-width: 124px; padding: 0; background: none; color: oklch(44% 0.13 255); transform: rotate(var(--turn, 0deg)); opacity: 0.92; }
+.stamp.k-been { color: oklch(46% 0.11 160); } .stamp.k-ship { color: oklch(48% 0.16 25); }
+.stamp svg { display: block; width: 100%; height: auto; }
+.stamp:active { transform: rotate(var(--turn, 0deg)) scale(0.95); }
+[data-theme='dark'] .stamp { color: oklch(80% 0.09 250); } [data-theme='dark'] .stamp.k-been { color: oklch(80% 0.11 160); } [data-theme='dark'] .stamp.k-ship { color: oklch(80% 0.11 35); }
+.memo-n { display: grid; justify-items: center; align-content: center; min-width: 46px; min-height: 46px; padding: 0; border-radius: 50%; font-family: ui-serif, 'New York', Georgia, serif; font-size: 1.25rem; font-weight: 700; line-height: 1; }
+.memo-n small { font-family: inherit; font-size: 0.56rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; margin-bottom: 1px; }
+.mticket { margin: 3px 0; }
+.mticket button { width: 100%; display: flex; align-items: stretch; padding: 0; border-radius: 13px; overflow: hidden; background: var(--paper); color: var(--ink-2); text-align: left; box-shadow: 0 1px 4px oklch(26% 0.04 250 / 0.12); }
+.mt-stub { flex: none; width: 46px; display: grid; place-items: center; color: #fff; background: var(--train); border-right: 2px dashed oklch(100% 0 0 / 0.55); }
+.mticket.mode-bus .mt-stub { background: var(--bus); } .mticket.mode-boat .mt-stub { background: var(--boat); } .mticket.mode-ship .mt-stub { background: var(--ship); } .mticket.mode-walk .mt-stub { background: var(--walk); }
+.mt-main { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 8px 10px; }
+.mt-main > b { font-family: ui-serif, 'New York', Georgia, serif; font-size: 1.04rem; font-weight: 700; color: var(--ink); line-height: 1.2; }
+.mt-way { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; font-size: 0.84rem; color: var(--mute); }
+.mt-way i { flex: none; width: 18px; height: 0; border-top: 1.5px solid currentColor; position: relative; margin: 0 2px; }
+.mt-way i::after { content: ''; position: absolute; right: -1px; top: -4.2px; width: 6px; height: 6px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: rotate(45deg); }
+.mt-side { flex: none; display: grid; align-content: center; justify-items: end; padding: 6px 11px 6px 9px; border-left: 1.5px dashed var(--line); font-variant-numeric: tabular-nums; }
+.mt-side b { font-size: 0.98rem; font-weight: 760; color: var(--ink); } .mt-side small { font-size: 0.72rem; color: var(--mute); line-height: 1.25; }
+:root:not([data-theme='dark']) .reviewpage { background: oklch(97.4% 0.012 85); }
+:root:not([data-theme='dark']) .memo-day { background: oklch(94.6% 0.016 85); }

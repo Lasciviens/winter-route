@@ -19,7 +19,7 @@ const ease = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2)
  *   leg    a stretch of an excursion along its own line    { entryId, title, sub, mode, line, zoom, approx }
  *   pause  a stop on an excursion                          { entryId, title, sub, ll }
  */
-export function buildFilm(model, { name = 'The trip', dates = '' } = {}) {
+export function buildFilm(model, { name = 'The trip', dates = '', totals = '' } = {}) {
   const segs = []
   const push = s => { const p = segs[segs.length - 1]; s.at = p ? p.at + p.dur : 0; segs.push(s); return s }
   const js = model.journeys.filter(j => j.status !== 'cancelled' && !j.hidden).sort((a, b) => a.s - b.s)
@@ -74,7 +74,7 @@ export function buildFilm(model, { name = 'The trip', dates = '' } = {}) {
       }
     }
   })
-  push({ kind: 'title', dur: 3, title: name, sub: 'Home again', T: js[js.length - 1].e, end: true })
+  push({ kind: 'title', dur: 3.4, title: name, sub: totals || 'Home again', T: js[js.length - 1].e, end: true })
   const lastSeg = segs[segs.length - 1]
   return { segs, dur: lastSeg.at + lastSeg.dur }
 }

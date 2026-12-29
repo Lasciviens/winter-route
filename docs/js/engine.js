@@ -649,12 +649,13 @@ export function mapData(model, date, T, now = T) {
       const f0 = today && j.s < d0 ? fAt(model, j, d0) : 0, f1 = today && j.e > d1 ? fAt(model, j, d1) : 1
       const m = route.line.pointAt((f0 + f1) / 2), a = route.line.pointAt(f0), b = route.line.pointAt(f1)
       const alts = [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(f0 + (f1 - f0) * k); return [q.lon, q.lat] })
-      legs.push({ entryId: j.id, mode: j.mode, label: j.nick || j.line || j.vehicle || '', lon: m.lon, lat: m.lat, alts, a: [a.lon, a.lat], b: [b.lon, b.lat], today })
+      const nights = Math.max(0, Math.round((toMs(dateOf(j.e)) - toMs(dateOf(j.s))) / 86400000)) // midnights on board
+      legs.push({ entryId: j.id, mode: j.mode, label: j.nick || j.line || j.vehicle || '', lon: m.lon, lat: m.lat, alts, a: [a.lon, a.lat], b: [b.lon, b.lat], today, nights })
       // ...and a badge of its own for the longer stretch that belongs to another day
       const [g0, g1] = f0 > 1 - f1 ? [0, f0] : [f1, 1]
       if (today && g1 - g0 > 0.08) {
         const gm = route.line.pointAt((g0 + g1) / 2), ga = route.line.pointAt(g0), gb = route.line.pointAt(g1)
-        legs.push({ entryId: j.id, mode: j.mode, label: j.nick || j.line || j.vehicle || '', lon: gm.lon, lat: gm.lat, alts: [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(g0 + (g1 - g0) * k); return [q.lon, q.lat] }), a: [ga.lon, ga.lat], b: [gb.lon, gb.lat], today: false })
+        legs.push({ entryId: j.id, mode: j.mode, label: j.nick || j.line || j.vehicle || '', lon: gm.lon, lat: gm.lat, alts: [0.5, 0.34, 0.66, 0.22, 0.78].map(k => { const q = route.line.pointAt(g0 + (g1 - g0) * k); return [q.lon, q.lat] }), a: [ga.lon, ga.lat], b: [gb.lon, gb.lat], today: false, nights })
       }
     }
   }
