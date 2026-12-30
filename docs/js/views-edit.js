@@ -416,8 +416,7 @@ export function EntryDetail({ app, id, onClose }) {
       ${!app.over && html`<div class="btnrow"><button class="btn small ghost" onClick=${() => app.open({ type: 'costs', preset: { ref: e.id, date: e.date || (e.type === 'stay' ? e.from : app.date) } })}><${Icon} name="plus" size=${16} />Add an expense here</button></div>`}
     </section>` })()}
     ${e.type === 'visit' && html`<${Safe}><${AboutPlace} app=${app} e=${e} /><//>`}
-    ${e.notes && !app.over && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}
-    ${e.notes && app.over && html`<details class="plan-note"><summary>Note written while planning</summary><p class="pre">${e.notes}</p></details>`}
+    ${e.notes && html`<section class="detail-sec"><h3>Notes</h3><p class="pre">${e.notes}</p></section>`}
     ${(ticket || link) && html`<div class="btnrow">
       ${ticket && html`<a class="btn" href=${ticket} target="_blank" rel="noopener"><${Icon} name="ticket" size=${17} />Open ticket</a>`}
       ${link && html`<a class="btn ghost" href=${link} target="_blank" rel="noopener"><${Icon} name="link" size=${17} />Booking page</a>`}

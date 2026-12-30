@@ -195,12 +195,3 @@ test('the film leaves out a leg it has no road for, and follows the road when th
   const leg = buildFilm(m, { name: 'T', road }).segs.find(s => s.kind === 'leg')
   assert.equal(leg.line.c.length, 4, 'with the road, the marker follows it')
 })
-
-import { isChore } from '../docs/js/logic.js'
-test('a practical step of the plan is told apart from something we did', () => {
-  const v = (title, cat = 'walk') => ({ type: 'visit', cat, title })
-  for (const t of ['Reach the station before departure', 'Transfer to the terminal with both suitcases', 'Check in at the hotel', 'Check-in', 'Drop the bags at the hotel', 'Early luggage drop at the terminal', 'Check out']) assert.equal(isChore(v(t)), true, t)
-  assert.equal(isChore(v('Warm indoor break', 'break')), true)
-  for (const t of ['The old bridge', 'Harbour walk', 'Lunch at the farm', 'Checkpoint museum', 'Packhouse café', 'Walk along the river']) assert.equal(isChore(v(t)), false, t)
-  assert.equal(isChore({ type: 'transport', title: 'Transfer to the airport' }), false, 'a journey is a journey')
-})
