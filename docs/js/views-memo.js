@@ -179,11 +179,10 @@ export function KeptAside({ app }) {
   const { model } = app
   const inTrip = e => e.type === 'visit' && e.date && (app.memDays || []).includes(e.date)
   const hidden = model.entries.filter(e => e.hidden && e.type !== 'task')
-  const chores = model.entries.filter(e => inTrip(e) && e.chore && !e.hidden && e.status !== 'skipped' && e.status !== 'cancelled')
-  const open = app.strict ? model.entries.filter(e => inTrip(e) && !e.hidden && !e.chore && e.status !== 'done' && e.status !== 'skipped' && e.status !== 'cancelled') : []
+  const open = app.strict ? model.entries.filter(e => inTrip(e) && !e.hidden && e.status !== 'done' && e.status !== 'skipped' && e.status !== 'cancelled') : []
   const skipped = model.entries.filter(e => inTrip(e) && !e.hidden && e.status === 'skipped')
   const asks = EXTRAS.questions || []
-  if (!hidden.length && !open.length && !skipped.length && !chores.length && !asks.length) return null
+  if (!hidden.length && !open.length && !skipped.length && !asks.length) return null
   const row = (e, btns) => html`<li key=${e.id}><button class="ka-main" onClick=${() => app.openEntry(e.id)}><b>${e.title}</b><small>${e.date ? `${weekday(e.date, true)} ${dm(e.date)}` : e.from ? dm(e.from) : 'no date'}</small></button>${btns}</li>`
   const set = (e, status, label) => S.change(`${label}: “${e.title}”`, () => S.patch(e.id, { status }))
   return html`<section class="block">
@@ -194,9 +193,6 @@ export function KeptAside({ app }) {
       <ul class="kalist">${hidden.map(e => row(e, html`<button class="btn small" onClick=${() => S.change(`Shown again: “${e.title}”`, () => S.patch(e.id, { hidden: undefined }))}>Show again</button>`))}</ul>`}
     ${asks.length > 0 && html`<details class="ka-more"><summary>${asks.length} things that were not recorded</summary>
       <ul class="ka-asks">${asks.map((q, i) => html`<li key=${i}>${q}</li>`)}</ul></details>`}
-    ${chores.length > 0 && html`<details class="ka-more"><summary>${chores.length} practical steps of the plan</summary>
-      <p class="mute">Getting to a station, luggage, checking in: needed on the day, not told in the review.</p>
-      <ul class="kalist">${chores.map(e => row(e, ''))}</ul></details>`}
     ${skipped.length > 0 && html`<details class="ka-more"><summary>${skipped.length} we did not go to</summary>
       <ul class="kalist">${skipped.map(e => row(e, html`<button class="btn small ghost" onClick=${() => set(e, 'done', 'We went')}>We went</button>`))}</ul></details>`}
   </section>`
